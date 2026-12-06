@@ -66,53 +66,7 @@ static GGUF_META_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::H
     std::sync::Mutex::new(std::collections::HashMap::new())
 });
 
-pub fn is_vision_projector_name(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    if !lower.ends_with(".gguf") {
-        return false;
-    }
-    if lower.contains("whisper") || lower.contains("audio") || lower.contains("imatrix") {
-        return false;
-    }
-    if lower.contains("mmproj") || lower.contains("projector") {
-        return true;
-    }
-    if lower.contains("vision_tower")
-        || lower.contains("vision-tower")
-        || lower.contains("vision_encoder")
-        || lower.contains("vision-encoder")
-        || lower.contains("image_encoder")
-        || lower.contains("image-encoder")
-        || lower.contains("image_adapter")
-        || lower.contains("image-adapter")
-        || lower.contains("resampler")
-        || lower.contains("siglip")
-        || lower.contains("clip-vision")
-        || lower.contains("clip_vision")
-        || lower.contains("clip-vit")
-        || lower.contains("clip_vit")
-    {
-        return true;
-    }
-    let stem = lower.trim_end_matches(".gguf");
-    if stem == "vit" || stem == "visual" || stem == "vision" || stem == "clip" {
-        return true;
-    }
-    let precision_suffixes = [
-        "-f16", "_f16", ".f16", "-f32", "_f32", ".f32", "-bf16", "_bf16", ".bf16",
-        "-fp16", "_fp16", ".fp16", "-fp32", "_fp32", ".fp32", "-q8_0", "_q8_0", ".q8_0",
-        "-q4_0", "_q4_0", ".q4_0", "-q4_k_m", "_q4_k_m", ".q4_k_m",
-    ];
-    for p in precision_suffixes {
-        if stem.ends_with(p) {
-            let base = &stem[..stem.len() - p.len()];
-            if base.ends_with("vision") || base.ends_with("visual") || base.ends_with("vit") || base.ends_with("clip") {
-                return true;
-            }
-        }
-    }
-    false
-}
+pub use super::scheduler::is_vision_projector_name;
 
 fn classify_model_namespace(
     filename: &str,
@@ -462,6 +416,43 @@ pub async fn resolve_model_path(
         }
     }
 
+    // 2.5 Fuzzy match against downloaded GGUF files in candidate directories
+    let leaf_lower = leaf_name.to_lowercase();
+    let leaf_clean = leaf_lower.trim_end_matches(".gguf");
+    if leaf_clean.len() >= 3 {
+        for models_dir in &candidate_models_dirs {
+            if let Ok(entries) = std::fs::read_dir(models_dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_file() {
+                        let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+                        if fname.ends_with(".gguf") {
+                            let fstem = fname.trim_end_matches(".gguf");
+                            if fstem == leaf_clean || fstem.starts_with(leaf_clean) || leaf_clean.starts_with(fstem) {
+                                return Some(crate::llm::local::scheduler::normalize_path_buf(&p));
+                            }
+                        }
+                    } else if p.is_dir() {
+                        if let Ok(sub_entries) = std::fs::read_dir(&p) {
+                            for sub_entry in sub_entries.flatten() {
+                                let sub_p = sub_entry.path();
+                                if sub_p.is_file() {
+                                    let fname = sub_p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+                                    if fname.ends_with(".gguf") {
+                                        let fstem = fname.trim_end_matches(".gguf");
+                                        if fstem == leaf_clean || fstem.starts_with(leaf_clean) || leaf_clean.starts_with(fstem) {
+                                            return Some(crate::llm::local::scheduler::normalize_path_buf(&sub_p));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 3. Query the database
     if let Some(pool) = app.try_state::<sqlx::SqlitePool>() {
         use crate::db::models::LocalModel;
@@ -536,21 +527,31 @@ pub async fn analyze_hardware(
                 let custom_ngl = raw_l.min(total_layers);
                 let vram = vram_for_ngl(model_size_gb, gguf_meta.as_ref(), total_layers, custom_ngl, ctx);
                 let full = custom_ngl >= total_layers;
+                let uses_shmem = hw_snapshot.has_dedicated_gpu && vram > hw_snapshot.dedicated_vram_available_mb;
                 let strat = if custom_ngl == 0 {
                     "CpuOnly".to_string()
                 } else if full {
-                    if hw_snapshot.is_igpu { "IntegratedGpu".to_string() } else { "FullDedicatedGpu".to_string() }
+                    if uses_shmem {
+                        "SharedGpuMemory".to_string()
+                    } else if hw_snapshot.is_igpu {
+                        "IntegratedGpu".to_string()
+                    } else {
+                        "FullDedicatedGpu".to_string()
+                    }
                 } else {
                     "Hybrid".to_string()
                 };
                 let msg = if custom_ngl == 0 {
                     format!("CPU Only — 0/{} layers on GPU, all {} layers in system RAM.", total_layers, total_layers)
                 } else if full {
-                    format!("GPU (Dedicated VRAM) — all {}/{} layers offloaded to {}.", total_layers, total_layers, hw_snapshot.gpu_name)
+                    if uses_shmem {
+                        format!("GPU (Dedicated + Shared VRAM) — all {}/{} layers offloaded to {}.", total_layers, total_layers, hw_snapshot.gpu_name)
+                    } else {
+                        format!("GPU (Dedicated VRAM) — all {}/{} layers offloaded to {}.", total_layers, total_layers, hw_snapshot.gpu_name)
+                    }
                 } else {
                     format!("Custom Offload — {}/{} layers on GPU, {} layers on CPU.", custom_ngl, total_layers, total_layers.saturating_sub(custom_ngl))
                 };
-                let uses_shmem = hw_snapshot.has_dedicated_gpu && vram > hw_snapshot.dedicated_vram_available_mb;
                 let threads = hw_snapshot.cpu_physical_cores.max(1);
                 (custom_ngl, full, !full, uses_shmem, vram, msg, threads, strat)
             } else {
@@ -765,6 +766,62 @@ pub async fn start_local_server(
     }
     let model_path = crate::llm::local::scheduler::normalize_path_buf(&model_path);
 
+    // Fast-path: Check if the exact model is already running and healthy on the active port.
+    // If running with compatible capabilities, avoid killing and reloading the model from scratch!
+    let active_port = SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
+    if active_port > 0 {
+        let active_path = {
+            let guard = ACTIVE_LOCAL_LLM_PATH.lock().unwrap();
+            guard.clone()
+        };
+        let active_model = {
+            let guard = ACTIVE_LOCAL_LLM_MODEL.lock().unwrap();
+            guard.clone()
+        };
+
+        let is_same_model = (active_path.as_ref() == Some(&model_path))
+            || active_model.as_deref() == Some(&model_id)
+            || active_model.as_ref().map(|m| m.to_lowercase()) == Some(model_id.to_lowercase())
+            || (active_path.is_some() && {
+                let p1 = active_path.as_ref().unwrap();
+                let stem1 = p1.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                let stem2 = model_path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                let strip_quant = |s: &str| -> String {
+                    let mut res = s.to_string();
+                    for ext in &["-q4_k_m", "-q8_0", "-q4_0", "-q5_k_m", "-q5_0", "-q6_k", "-q2_k", "-q3_k_m", "-f16", "-f32", "-bf16"] {
+                        if res.ends_with(ext) {
+                            res.truncate(res.len() - ext.len());
+                            break;
+                        }
+                    }
+                    res
+                };
+                let q1 = strip_quant(&stem1);
+                let q2 = strip_quant(&stem2);
+                q1 == q2 || (q1.len() >= 4 && q2.len() >= 4 && (q1.starts_with(&q2) || q2.starts_with(&q1)))
+            });
+
+        if is_same_model {
+            let health_url = format!("http://{}:{}/health", SERVER_HOST, active_port);
+            if let Ok(resp) = HEALTH_CLIENT.get(&health_url).send().await {
+                if resp.status().is_success() {
+                    let active_cfg = ACTIVE_SERVER_CONFIG.lock().unwrap().clone();
+                    let has_mm = active_cfg.as_ref().map(|c| c.has_mmproj_loaded).unwrap_or(false);
+                    let has_aud = active_cfg.as_ref().map(|c| c.has_audio_loaded).unwrap_or(false);
+
+                    let needs_mm = load_vision_projector == Some(true);
+                    let needs_aud = load_audio_projector == Some(true);
+
+                    if (!needs_mm || has_mm) && (!needs_aud || has_aud) {
+                        info!("[start_local_server] Model '{}' is already running on port {} and healthy. Reusing active server without reload.", model_id, active_port);
+                        manager.touch();
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
     let explicit_draft = if let Some(ref d_id) = draft_model_id.as_ref().filter(|id| !id.trim().is_empty()) {
         resolve_model_path(&app, d_id).await
     } else {
@@ -789,7 +846,7 @@ pub async fn start_local_server(
     meta_search_paths.push(models_dir.join(format!("{}.meta.json", model_filename.to_string_lossy())));
     meta_search_paths.push(models_dir.join(format!("{}.gguf.meta.json", model_filename.to_string_lossy())));
 
-    let (target_repo_id, has_multimodal_flag, meta_supports_reasoning, meta_context_length, target_architecture, target_pipeline_tag) = {
+    let (_target_repo_id, has_multimodal_flag, meta_supports_reasoning, meta_context_length, target_architecture, target_pipeline_tag) = {
         let mut rid: Option<String> = None;
         let mut mm = false;
         let mut reasoning_from_meta = false;
@@ -845,7 +902,7 @@ pub async fn start_local_server(
         })).unwrap_or(false)
     }).unwrap_or(false);
 
-    let is_candidate_model = has_multimodal_flag
+    let _is_candidate_model = has_multimodal_flag
         || folder_has_mmproj
         || target_architecture.as_deref() == Some("gemma4")
         || target_pipeline_tag.as_deref().map_or(false, |pt| pt.contains("image"))
@@ -860,85 +917,26 @@ pub async fn start_local_server(
     let mut mmproj_path = None;
     let is_audio = load_audio_projector.unwrap_or(false);
     let explicit_disable_vision = load_vision_projector == Some(false);
-    let should_load_mm = (!explicit_disable_vision && is_candidate_model)
-        || load_vision_projector == Some(true)
+
+    if !is_audio && !explicit_disable_vision && load_vision_projector == Some(true) {
+        if let Some(proj) = find_vision_projector(&model_path, Some(&models_dir)) {
+            info!("[start_local_server] Auto-paired vision projector via find_vision_projector: {:?}", proj);
+            mmproj_path = Some(proj);
+        }
+    }
+
+    let should_load_mm = (load_vision_projector == Some(true) && mmproj_path.is_some())
         || is_audio;
-    if should_load_mm {
-        let mut candidate_paths = Vec::new();
-        // Priority 1: Check the model's own dedicated folder FIRST
+
+    if should_load_mm && mmproj_path.is_none() && is_audio {
         if let Some(parent) = model_path.parent() {
             if let Ok(mut entries) = tokio::fs::read_dir(parent).await {
                 while let Ok(Some(entry)) = entries.next_entry().await {
                     let name = entry.file_name().to_string_lossy().to_string();
-                    let matches_type = if is_audio {
-                        (name.to_lowercase().contains("whisper") || name.to_lowercase().contains("audio")) && name.to_lowercase().ends_with(".gguf")
-                    } else {
-                        is_vision_projector_name(&name)
-                    };
-                    if matches_type {
-                        candidate_paths.push(entry.path());
+                    if (name.to_lowercase().contains("whisper") || name.to_lowercase().contains("audio")) && name.to_lowercase().ends_with(".gguf") {
+                        mmproj_path = Some(entry.path());
+                        break;
                     }
-                }
-            }
-        }
-        // If not found in parent, check models_dir root
-        if candidate_paths.is_empty() {
-            if let Ok(mut entries) = tokio::fs::read_dir(&models_dir).await {
-                while let Ok(Some(entry)) = entries.next_entry().await {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    let matches_type = if is_audio {
-                        (name.to_lowercase().contains("whisper") || name.to_lowercase().contains("audio")) && name.to_lowercase().ends_with(".gguf")
-                    } else {
-                        is_vision_projector_name(&name)
-                    };
-                    if matches_type {
-                        candidate_paths.push(entry.path());
-                    }
-                }
-            }
-        }
-
-        // Sort candidates by file size ascending so lightweight/BF16 projectors are prioritized over F32
-        let mut paths_with_size = Vec::new();
-        for p in candidate_paths {
-            let size = tokio::fs::metadata(&p).await.map(|m| m.len()).unwrap_or(u64::MAX);
-            paths_with_size.push((p, size));
-        }
-        paths_with_size.sort_by_key(|(_, size)| *size);
-
-        // 1. Companion file in the model's dedicated directory
-        if let Some(parent) = model_path.parent() {
-            let norm_parent = normalize_path_buf(parent);
-            for (path, _) in &paths_with_size {
-                if path.parent().map(normalize_path_buf) == Some(norm_parent.clone()) {
-                    info!("[start_local_server] Auto-paired dedicated model folder projector: {:?}", path);
-                    mmproj_path = Some(path.clone());
-                    break;
-                }
-            }
-        }
-
-        // 2. Match by metadata repo_id
-        if mmproj_path.is_none() {
-            for (path, _) in &paths_with_size {
-                let meta_path_1 = PathBuf::from(format!("{}.meta.json", path.display()));
-                let meta_path_2 = path.with_extension("meta.json");
-                let meta_path_3 = path.with_extension("gguf.meta.json");
-                for mp in [&meta_path_1, &meta_path_2, &meta_path_3] {
-                    if let Ok(content) = tokio::fs::read_to_string(mp).await {
-                        if let Ok(j) = serde_json::from_str::<serde_json::Value>(&content) {
-                            if let Some(repo_id) = j.get("repo_id").and_then(|v| v.as_str()) {
-                                if Some(repo_id.to_string()) == target_repo_id && target_repo_id.is_some() {
-                                    info!("[start_local_server] Auto-paired matching repo_id projector: {:?}", path);
-                                    mmproj_path = Some(path.clone());
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                if mmproj_path.is_some() {
-                    break;
                 }
             }
         }
@@ -1296,24 +1294,26 @@ pub async fn start_local_server(
     // placement + memory locking strategy — all from live hardware data.
 
     // --- Step 2: Speculative decoding / MTP Companion Resolution ---
-    let mtp_companion = find_mtp_model(&model_path);
-    let regular_draft = find_draft_model(&model_path);
+    let mtp_companion = find_mtp_model_ext(&model_path, Some(&models_dir));
+    let regular_draft = find_draft_model_ext(&model_path, Some(&models_dir));
 
     let (draft_model_path, spec_type) = if let Some(explicit) = explicit_draft {
-        let is_mtp = is_mtp_model(&explicit);
-        let st = if is_mtp { "draft-mtp".to_string() } else { "draft-simple".to_string() };
+        let st = detect_speculative_type(&explicit).to_string();
         (Some(explicit), Some(st))
     } else if let Some(mtp) = mtp_companion {
         // Auto-load MTP companion unless load_draft_model was explicitly set to false
         if load_draft_model.unwrap_or(true) {
-            info!("[start_local_server] Auto-paired MTP companion for speculative decoding: {:?}", mtp);
-            (Some(mtp), Some("draft-mtp".to_string()))
+            let st = detect_speculative_type(&mtp).to_string();
+            info!("[start_local_server] Auto-paired MTP companion for speculative decoding ({}): {:?}", st, mtp);
+            (Some(mtp), Some(st))
         } else {
             (None, None)
         }
     } else if load_draft_model.unwrap_or(true) && regular_draft.is_some() {
-        info!("[start_local_server] Auto-paired draft model for speculative decoding: {:?}", regular_draft);
-        (regular_draft, Some("draft-simple".to_string()))
+        let d = regular_draft.unwrap();
+        let st = detect_speculative_type(&d).to_string();
+        info!("[start_local_server] Auto-paired draft model for speculative decoding ({}): {:?}", st, d);
+        (Some(d), Some(st))
     } else {
         (None, None)
     };
@@ -1355,11 +1355,24 @@ pub async fn start_local_server(
 
     // When a manual gpu_layers override is given, respect it.
     // Otherwise, use the scheduler's calculated NGL (Tier 1, 2, 3A full GPU or Tier 3B safe partial offload).
-    let final_ngl = match gpu_layers {
-        Some(layers) => layers.min(total_layers),
-        None => hybrid_cfg.ngl.min(total_layers),
+    let is_full_gpu = match gpu_layers {
+        Some(layers) => layers >= total_layers,
+        None => hybrid_cfg.ngl >= total_layers || hybrid_cfg.mode == InferenceMode::FullGpu,
     };
-    let fully_gpu = final_ngl >= total_layers;
+
+    // When full GPU offload is selected or scheduled, pass 999 to llama-server.
+    // In llama.cpp, models contain transformer blocks plus final norm and lm_head output layers.
+    // Passing block_count (e.g. 35) leaves layer 0 or the output layer on the CPU, causing CPU thread
+    // contention and PCIe bottlenecks. Passing 999 ensures ALL layers, embeddings, and output heads
+    // are assigned 100% to the GPU.
+    let final_ngl = if is_full_gpu {
+        999
+    } else if let Some(layers) = gpu_layers {
+        layers
+    } else {
+        hybrid_cfg.ngl
+    };
+    let fully_gpu = is_full_gpu || final_ngl >= total_layers;
 
     // Generation threads: physical cores for sequential decode.
     let final_threads = cpu_threads.filter(|&t| t > 0).unwrap_or_else(|| {
@@ -1379,14 +1392,16 @@ pub async fn start_local_server(
     let final_flash   = flash_attention.unwrap_or(true);
 
     let effective_context_size = hybrid_cfg.effective_context_size;
+    let layers_on_gpu = if fully_gpu { total_layers } else { final_ngl.min(total_layers) };
+    let layers_on_cpu = if fully_gpu { 0 } else { total_layers.saturating_sub(final_ngl) };
     // Effective context comes from the GPU scheduler (may be auto-reduced to fit VRAM).
-    let estimated_vram_mb = vram_for_ngl(model_size_gb, gguf_meta.as_ref(), total_layers, final_ngl, effective_context_size);
+    let estimated_vram_mb = vram_for_ngl(model_size_gb, gguf_meta.as_ref(), total_layers, layers_on_gpu, effective_context_size);
     let context_capped = effective_context_size < effective_ctx;
     let mmproj_filename = mmproj_path.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned());
     let draft_filename = draft_model_path.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned());
 
     let _ = app.emit("vram-decision", serde_json::json!({
-        "ngl": final_ngl,
+        "ngl": layers_on_gpu,
         "fully_gpu": fully_gpu,
         "hybrid": !fully_gpu,
         "uses_shared_memory": hybrid_cfg.uses_shared_memory,
@@ -1398,8 +1413,8 @@ pub async fn start_local_server(
         "gpu_name": hw.gpu_name,
         "model_size_gb": (model_size_gb * 0.80),
         "raw_file_size_gb": model_size_gb,
-        "layers_on_gpu": final_ngl.min(total_layers),
-        "layers_on_cpu": total_layers.saturating_sub(final_ngl),
+        "layers_on_gpu": layers_on_gpu,
+        "layers_on_cpu": layers_on_cpu,
         "cpu_threads": final_threads,
         "threads_batch": hybrid_cfg.threads_batch,
         "ubatch_size": final_ubatch,
@@ -1449,6 +1464,12 @@ pub async fn start_local_server(
         (
             if hw.gpu_device_id.is_empty() { None } else { Some(hw.gpu_device_id.clone()) },
             split_mode.clone().filter(|s| !s.trim().is_empty()),
+        )
+    } else if hw.has_dedicated_gpu {
+        // Dedicated GPU present: lock exclusively to the dedicated device and forbid splitting to CPU/iGPU
+        (
+            Some(if hw.gpu_device_id.is_empty() { "CUDA0".to_string() } else { hw.gpu_device_id.clone() }),
+            Some("none".to_string()),
         )
     } else {
         (
@@ -1501,11 +1522,11 @@ pub async fn start_local_server(
     };
 
     let (ngl_draft, spec_draft_max_val) = if draft_model_path.is_some() {
-        if hw.has_dedicated_gpu {
-            // All draft / MTP layers offloaded to the dedicated GPU
-            (Some(total_layers), Some(5u32))
+        if hw.has_dedicated_gpu || fully_gpu {
+            // All draft / MTP layers offloaded 100% to the dedicated GPU
+            (Some(999u32), Some(5u32))
         } else if can_gpu_offload && remaining_vram >= draft_size_mb {
-            (Some(total_layers), Some(5u32))
+            (Some(999u32), Some(5u32))
         } else {
             (Some(0u32), Some(1u32))
         }
@@ -1559,93 +1580,99 @@ pub async fn start_local_server(
         warn!("[start_local_server] Initial launch failed: {}. Initiating dynamic memory recovery...", err);
         let mut recovered = false;
 
-        // Step 1: Offload draft/MTP companion to system memory on CPU
-        if cfg.draft_model_path.is_some() && cfg.ngl_draft != Some(0) {
-            let mut fallback_cfg = cfg.clone();
-            fallback_cfg.ngl_draft = Some(0);
-            let app_handle_retry = app.clone();
-            if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
-                let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
-            })).await {
-                recovered = true;
-                cfg = fallback_cfg;
+        if hw.has_dedicated_gpu {
+            // On dedicated GPU systems, the model and support files must ALWAYS execute on the dedicated GPU.
+            // Under no circumstances do we degrade to slow CPU execution or host RAM layer splitting.
+            //
+            // Recovery Step 1: If an incompatible draft/MTP model was paired, detach it and run base model 100% on dedicated GPU.
+            if !recovered && cfg.draft_model_path.is_some() {
+                let mut fallback_cfg = cfg.clone();
+                fallback_cfg.draft_model_path = None;
+                fallback_cfg.spec_type = None;
+                fallback_cfg.ngl_draft = None;
+                let app_handle_retry = app.clone();
+                if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
+                    let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
+                })).await {
+                    recovered = true;
+                    cfg = fallback_cfg;
+                }
             }
-        }
 
-        // Step 2: Offload mmproj to system memory on CPU
-        if !recovered && cfg.mmproj_offload {
-            let mut fallback_cfg = cfg.clone();
-            fallback_cfg.mmproj_offload = false;
-            fallback_cfg.ngl_draft = Some(0);
-            let app_handle_retry = app.clone();
-            if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
-                let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
-            })).await {
-                recovered = true;
-                cfg = fallback_cfg;
+            // Recovery Step 2: If an incompatible mmproj projector was loaded, detach it and run base model 100% on dedicated GPU.
+            if !recovered && cfg.mmproj_path.is_some() {
+                let mut fallback_cfg = cfg.clone();
+                fallback_cfg.mmproj_path = None;
+                fallback_cfg.mmproj_offload = false;
+                let app_handle_retry = app.clone();
+                if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
+                    let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
+                })).await {
+                    recovered = true;
+                    cfg = fallback_cfg;
+                }
             }
-        }
 
-        // Step 3: Run without draft model if draft model is incompatible
-        if !recovered && cfg.draft_model_path.is_some() {
-            let mut fallback_cfg = cfg.clone();
-            fallback_cfg.draft_model_path = None;
-            fallback_cfg.spec_type = None;
-            fallback_cfg.mmproj_offload = false;
-            let app_handle_retry = app.clone();
-            if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
-                let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
-            })).await {
-                recovered = true;
-                cfg = fallback_cfg;
+            // Recovery Step 3: If context is too large, halve context size while keeping 100% layers on dedicated GPU.
+            if !recovered && cfg.context_size > 1024 {
+                let mut fallback_cfg = cfg.clone();
+                fallback_cfg.context_size = (cfg.context_size / 2).max(1024);
+                let app_handle_retry = app.clone();
+                if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
+                    let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
+                })).await {
+                    recovered = true;
+                    cfg = fallback_cfg;
+                }
             }
-        }
-
-        // Step 3.4: Try redirecting KV cache to system RAM (--no-kv-offload) while keeping weights on GPU
-        if !recovered && !cfg.disable_kv_offload {
-            let mut fallback_cfg = cfg.clone();
-            fallback_cfg.disable_kv_offload = true;
-            fallback_cfg.ngl_draft = Some(0);
-            fallback_cfg.mmproj_offload = false;
-            let app_handle_retry = app.clone();
-            if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
-                let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
-            })).await {
-                recovered = true;
-                cfg = fallback_cfg;
+        } else {
+            // Non-dedicated GPU systems (iGPU / CPU-only):
+            if !recovered && cfg.draft_model_path.is_some() && cfg.ngl_draft != Some(0) {
+                let mut fallback_cfg = cfg.clone();
+                fallback_cfg.ngl_draft = Some(0);
+                let app_handle_retry = app.clone();
+                if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
+                    let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
+                })).await {
+                    recovered = true;
+                    cfg = fallback_cfg;
+                }
             }
-        }
 
-        // Step 3.5: If high layer offload failed, reduce offloaded layers by 50%
-        if !recovered && cfg.ngl > 1 {
-            let mut fallback_cfg = cfg.clone();
-            fallback_cfg.ngl = cfg.ngl / 2;
-            fallback_cfg.ngl_draft = Some(0);
-            fallback_cfg.mmproj_offload = false;
-            let app_handle_retry = app.clone();
-            if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
-                let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
-            })).await {
-                recovered = true;
-                cfg = fallback_cfg;
+            if !recovered && cfg.mmproj_offload {
+                let mut fallback_cfg = cfg.clone();
+                fallback_cfg.mmproj_offload = false;
+                let app_handle_retry = app.clone();
+                if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
+                    let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
+                })).await {
+                    recovered = true;
+                    cfg = fallback_cfg;
+                }
             }
-        }
 
-        // Step 4: If GPU VRAM allocation failed, seamlessly place layers in system memory on CPU (-ngl 0)
-        if !recovered && cfg.ngl > 0 {
-            warn!("[start_local_server] VRAM exhausted; seamlessly running model in system memory on CPU (-ngl 0)...");
-            let mut fallback_cfg = cfg.clone();
-            fallback_cfg.ngl = 0;
-            fallback_cfg.ngl_draft = Some(0);
-            fallback_cfg.mmproj_offload = false;
-            fallback_cfg.draft_model_path = None;
-            fallback_cfg.spec_type = None;
-            let app_handle_retry = app.clone();
-            if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
-                let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
-            })).await {
-                recovered = true;
-                cfg = fallback_cfg;
+            if !recovered && cfg.ngl > 1 {
+                let mut fallback_cfg = cfg.clone();
+                fallback_cfg.ngl = cfg.ngl / 2;
+                let app_handle_retry = app.clone();
+                if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
+                    let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
+                })).await {
+                    recovered = true;
+                    cfg = fallback_cfg;
+                }
+            }
+
+            if !recovered && cfg.ngl > 0 {
+                let mut fallback_cfg = cfg.clone();
+                fallback_cfg.ngl = 0;
+                let app_handle_retry = app.clone();
+                if let Ok(()) = manager.start(&fallback_cfg, Some(move |pct: u32, msg: &str| {
+                    let _ = app_handle_retry.emit("llm-server-loading-progress", serde_json::json!({ "progress": pct, "message": msg }));
+                })).await {
+                    recovered = true;
+                    cfg = fallback_cfg;
+                }
             }
         }
 
@@ -1704,7 +1731,7 @@ pub async fn start_local_server(
         let mut active_path = ACTIVE_LOCAL_LLM_PATH.lock().unwrap();
         *active_path = Some(cfg.model_path.clone());
     }
-    ACTIVE_SERVER_CTX_SIZE.store(server_ctx, std::sync::atomic::Ordering::Relaxed);
+    ACTIVE_SERVER_CTX_SIZE.store(cfg.context_size, std::sync::atomic::Ordering::Relaxed);
     {
         let mmproj_filename = cfg.mmproj_path.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned());
         let draft_filename = cfg.draft_model_path.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned());
@@ -1722,7 +1749,7 @@ pub async fn start_local_server(
             tensor_split: tensor_split.clone(),
             reasoning,
             reasoning_budget,
-            has_mmproj_loaded: mmproj_path.is_some(),
+            has_mmproj_loaded: cfg.mmproj_path.is_some(),
             has_audio_loaded: load_audio_projector.unwrap_or(false),
             has_mtp_loaded: cfg.draft_model_path.is_some(),
             mmproj_file: mmproj_filename.clone(),
@@ -2331,19 +2358,25 @@ pub async fn list_local_models(app: AppHandle) -> Result<Vec<LocalModelInfo>, St
     let mut scan_dirs = Vec::new();
 
     // 1. Scan dedicated model folders directly inside models_dir (e.g. models/gemma-4-E2B-it, models/Ornith-1.5-9B)
+    // Track which subfolders are registered as dedicated entries so the root-dir scan can skip them.
+    let mut dedicated_model_dirs: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
     if let Ok(mut rd) = tokio::fs::read_dir(&models_dir).await {
         while let Ok(Some(entry)) = rd.next_entry().await {
             let p = entry.path();
             let name = entry.file_name().to_string_lossy().to_string();
             if entry.file_type().await.map(|ft| ft.is_dir()).unwrap_or(false) {
                 if !namespaces.contains(&name.as_str()) && !name.starts_with('.') {
+                    dedicated_model_dirs.insert(p.clone());
                     scan_dirs.push(("llm".to_string(), p));
                 }
             }
         }
     }
 
-    // 2. Also scan legacy namespaces for full backward-compatibility
+    // 2. Also scan legacy namespaces and root models_dir for loose files only
+    // (subdirectories in models_dir root are handled exclusively by step 1 above)
+    scan_dirs.push(("llm".to_string(), models_dir.clone()));
+    scan_dirs.push(("llm".to_string(), models_dir.join("unorganized")));
     for ns in namespaces {
         scan_dirs.push((ns.to_string(), models_dir.join(ns)));
         scan_dirs.push((ns.to_string(), models_dir.join(ns).join("unorganized")));
@@ -2375,7 +2408,12 @@ pub async fn list_local_models(app: AppHandle) -> Result<Vec<LocalModelInfo>, St
             if name.contains("mmproj") && namespace != "projectors" {
                 continue;
             }
-
+            // Skip directories that were already registered as dedicated model folders (step 1).
+            // This prevents the GGUF file *inside* a folder from being listed as a second entry
+            // when models_dir itself is scanned.
+            if path.is_dir() && dedicated_model_dirs.contains(&path) {
+                continue;
+            }
             let normalized_path = normalize_absolute_path(&path.to_string_lossy());
 
             if let Some(db_model) = db_models_by_path.get(&normalized_path) {
@@ -2413,7 +2451,11 @@ pub async fn list_local_models(app: AppHandle) -> Result<Vec<LocalModelInfo>, St
                     }
                 }
                 let mut context_length = db_model.context_length.map(|c| c as u32);
-                let model_type = Some(db_model.model_type.clone());
+                let model_type = if db_model.model_type == "vision" && !db_model.id.starts_with("projectors/") {
+                    Some("multimodal".to_string())
+                } else {
+                    Some(db_model.model_type.clone())
+                };
 
                 let stem = Path::new(&db_model.filename).file_stem().unwrap_or_default().to_string_lossy().to_string();
                 let db_meta_candidates = vec![
@@ -2475,9 +2517,16 @@ pub async fn list_local_models(app: AppHandle) -> Result<Vec<LocalModelInfo>, St
                     }
                 }
 
-                let has_mtp = folder_has_mtp || find_mtp_model(&path).is_some();
-                let has_mmproj = has_mmproj || folder_has_mmproj;
-                let has_draft = folder_has_draft || find_draft_model(&path).is_some();
+                let found_vision_proj = find_vision_projector(&path, Some(&models_dir));
+                let has_mmproj = has_mmproj || folder_has_mmproj || found_vision_proj.is_some();
+                let supports_vision = supports_vision || has_mmproj;
+                let model_type = if supports_vision && model_type.as_deref() != Some("text-to-image") {
+                    Some("multimodal".to_string())
+                } else {
+                    model_type
+                };
+                let has_mtp = folder_has_mtp || find_mtp_model_ext(&path, Some(&models_dir)).is_some();
+                let has_draft = folder_has_draft || find_draft_model_ext(&path, Some(&models_dir)).is_some();
 
                 models.push(LocalModelInfo {
                     id,
@@ -2719,8 +2768,10 @@ pub async fn list_local_models(app: AppHandle) -> Result<Vec<LocalModelInfo>, St
                 "text-to-image".to_string()
             } else if ext == "safetensors" || ext == "pt" || ext == "pth" || ext == "bin" {
                 "pytorch".to_string()
-            } else if has_mmproj || name.to_lowercase().contains("vl") || name.to_lowercase().contains("vision") || namespace == "projectors" {
+            } else if namespace == "projectors" {
                 "vision".to_string()
+            } else if has_mmproj || name.to_lowercase().contains("vl") || name.to_lowercase().contains("vision") {
+                "multimodal".to_string()
             } else {
                 "text-generation".to_string()
             };
@@ -2813,9 +2864,16 @@ pub async fn list_local_models(app: AppHandle) -> Result<Vec<LocalModelInfo>, St
                 }
             }
 
-            let has_mtp = folder_has_mtp || find_mtp_model(&path).is_some();
-            let has_mmproj = has_mmproj || folder_has_mmproj;
-            let has_draft = folder_has_draft || find_draft_model(&path).is_some();
+            let found_vision_proj = find_vision_projector(&path, Some(&models_dir));
+            let has_mmproj = has_mmproj || folder_has_mmproj || found_vision_proj.is_some();
+            let supports_vision = supports_vision || has_mmproj;
+            let model_type = if supports_vision && model_type != "text-to-image" {
+                "multimodal".to_string()
+            } else {
+                model_type
+            };
+            let has_mtp = folder_has_mtp || find_mtp_model_ext(&path, Some(&models_dir)).is_some();
+            let has_draft = folder_has_draft || find_draft_model_ext(&path, Some(&models_dir)).is_some();
 
             models.push(LocalModelInfo {
                 id: rel_path,
@@ -2839,6 +2897,14 @@ pub async fn list_local_models(app: AppHandle) -> Result<Vec<LocalModelInfo>, St
     }
 
     models.retain(|m| !is_companion_file(&m.name) && !is_companion_file(&m.id));
+
+    // Final dedup by id: keep the first occurrence of each unique model id.
+    // This guards against stale DB records producing duplicate entries.
+    {
+        let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+        models.retain(|m| seen_ids.insert(m.id.clone()));
+    }
+
     info!("[NYX] list_local_models: found {} models in {:?}", models.len(), models_dir);
     {
         let mut cache = LOCAL_MODELS_CACHE.lock().await;
@@ -3083,7 +3149,7 @@ pub async fn hf_resume_download(
 
     if let Some(p) = restored {
         info!("[hf_resume_download] Restoring from persistence: '{}'", p.model_id);
-        hf_download_model(app, state, p.url, p.model_id, p.filename, p.repo_id, None).await
+        hf_download_model(app, state, p.url, p.model_id, p.filename, p.repo_id, p.model_folder).await
     } else {
         Err("Cannot resume: Task record not found. Click X to dismiss.".to_string())
     }
@@ -3991,6 +4057,9 @@ pub async fn hf_find_companion_files(
                 } else {
                     rfn_lower.contains("draft")
                         || rfn_lower.contains("mtp")
+                        || rfn_lower.contains("eagle")
+                        || rfn_lower.contains("dflash")
+                        || rfn_lower.contains("dspark")
                         || rfn_lower.contains("speculative")
                 };
 

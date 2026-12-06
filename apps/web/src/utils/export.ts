@@ -1,14 +1,21 @@
 import { ChatMessage } from '@src/infrastructure/types';
 
+export type ExportFormat = 'markdown' | 'json' | 'pdf' | 'html' | 'txt';
+
 export async function exportChat(
   messages: ChatMessage[],
-  format: 'markdown' | 'json' | 'pdf' | 'html'
+  format: ExportFormat
 ): Promise<Blob> {
   switch (format) {
     case 'markdown':
       return exportToMarkdown(messages);
     case 'json':
       return new Blob([JSON.stringify(messages, null, 2)], { type: 'application/json' });
+    case 'txt':
+      return new Blob(
+        [messages.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n')],
+        { type: 'text/plain' }
+      );
     case 'html':
       return exportToHTML(messages);
     case 'pdf':

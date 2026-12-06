@@ -1,37 +1,43 @@
 // fallow-ignore-file code-duplication
 /**
  * @file src/features/chat/components/ChatPromptInput.tsx
- * @description Prompt pill with inference settings panel, tailored specifically for the Chat Agent.
+ * @description Premium Minimalist dark capsule prompt input with cursor tracking mascot,
+ * expandable tool switches (Web Search, Reasoning, Canvas), audio waveform visualizer,
+ * multi-modal file attachments, and full image preview dialog.
  */
 
-import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useMemo, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import {
-  SendIcon as Send,
-  XIcon as X,
-  ZapIcon as Zap,
-  InfoIcon as Info,
-  ChevronDownIcon as ChevronDown,
-  MicIcon as Mic,
-  SlidersHorizontalIcon as SlidersHorizontal,
-  LayersIcon as Layers,
-  CheckIcon as Check,
-} from '@animateicons/react/lucide';
-import {
+  ArrowUp,
+  Paperclip,
+  Square,
+  X,
   StopCircle,
-  Bot,
-  MemoryStick,
-  Cpu,
-  Thermometer,
-  RotateCcw,
-  Image as ImageIcon,
+  Mic,
   Globe,
-  Brain,
-  Plus,
+  BrainCog,
+  Wrench,
+  Network,
+  Presentation,
   FileText,
   Code2,
   Music,
+  Layers,
+  Microscope,
 } from 'lucide-react';
+
+import { ModelDefinition } from '@src/infrastructure/types';
+import { getModelCapabilities } from '@src/infrastructure/utils/provider';
+import { toast } from '@src/shared/components/ui/sonner';
+import { SpeechToTextHelper } from '@src/features/voice/speechToText';
+import { PromptTemplateManager } from './PromptTemplateManager';
+import { useNyxStore } from '@src/stores/useNyxStore';
+import { useModelStore } from '@src/stores/useModelStore';
+import { useAppStore } from '@src/stores/useAppStore';
+import { findLocalModelDef } from '@src/shared/hooks/useLocalModels';
+import { Tooltip } from '@src/shared/components/Tooltip';
 
 export interface AttachedFileItem {
   id: string;
@@ -42,21 +48,6 @@ export interface AttachedFileItem {
   base64?: string;
   mimeType: string;
 }
-
-import { ModelDefinition } from '@src/infrastructure/types';
-import { getModelCapabilities } from '@src/infrastructure/utils/provider';
-import { toast } from '@src/shared/components/ui/sonner';
-
-import { PromptTemplateManager } from './PromptTemplateManager';
-import { SectionLabel, ParamSlider, ToolButton } from '@shared/components/PromptInputSubcomponents';
-import { initVoiceMode } from '@src/features/voice/vad';
-import { VoiceOverlay } from '@src/features/voice/VoiceOverlay';
-import { SpeechToTextHelper } from '@src/features/voice/speechToText';
-import { MicVAD } from '@ricky0123/vad-web';
-import { useNyxStore } from '@src/shared/store/useNyxStore';
-import { useModelStore } from '@src/core/stores/useModelStore';
-import { useAppStore } from '@src/stores/useAppStore';
-import { findLocalModelDef } from '@src/shared/hooks/useLocalModels';
 
 interface ChatPromptInputProps {
   prompt: string;
@@ -79,6 +70,7 @@ interface ChatPromptInputProps {
   onSuggestedPromptClick?: (prompt: string) => void;
   getCustomModelIcon: (model: ModelDefinition | null | undefined) => React.ReactNode;
   alignDropdown?: 'top' | 'bottom';
+  placeholder?: string;
   pendingImages?: { name: string; mimeType: string; data: string }[];
   onRemoveImage?: (index: number) => void;
   onImagesChange?: (images: { name: string; mimeType: string; data: string }[]) => void;
@@ -87,29 +79,6 @@ interface ChatPromptInputProps {
   onAttachFiles: (files: File[]) => void;
 }
 
-interface LocalInferenceSettings {
-  gpuLayers: number;
-  contextSize: number;
-  threads: number;
-  batchSize: number;
-  temperature: number;
-  topP: number;
-  topK: number;
-  repeatPenalty: number;
-  mirostat: 0 | 1 | 2;
-}
-
-const tagContainerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.05,
-      delayChildren: 0.05,
-    },
-  },
-};
-
 interface PromptTemplate {
   id: string;
   name: string;
@@ -117,632 +86,980 @@ interface PromptTemplate {
   type: string;
 }
 
-const tagItemVariants = {
-  hidden: { opacity: 0, x: -10, scale: 0.98 },
-  visible: {
-    opacity: 1,
-    x: 0,
-    scale: 1,
-    transition: { duration: 0.2, ease: 'easeOut' as const },
+const DEFAULT_PROMPT_TEMPLATES: PromptTemplate[] = [
+  {
+    id: 'code',
+    name: 'Code Generation',
+    content: 'Write clean, well-tested code for: ',
+    type: 'default',
   },
+  {
+    id: 'explain',
+    name: 'Explain Concept',
+    content: 'Explain this concept step-by-step with clear examples: ',
+    type: 'default',
+  },
+  {
+    id: 'refactor',
+    name: 'Refactor Code',
+    content: 'Refactor the following code for better performance and readability: ',
+    type: 'default',
+  },
+  {
+    id: 'summarize',
+    name: 'Summarize Text',
+    content: 'Provide a concise bulleted summary of: ',
+    type: 'default',
+  },
+];
+
+// Utility function for className merging
+const cn = (...classes: (string | undefined | null | false)[]) => classes.filter(Boolean).join(' ');
+
+// Embedded CSS for smooth scrollbars and clean focus
+const styles = `
+  .nyx-prompt-capsule textarea::-webkit-scrollbar {
+    width: 4px;
+  }
+  .nyx-prompt-capsule textarea::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .nyx-prompt-capsule textarea::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.15);
+    border-radius: 2px;
+  }
+  .nyx-prompt-capsule textarea::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.3);
+  }
+`;
+
+if (typeof document !== 'undefined') {
+  const existing = document.getElementById('nyx-prompt-styles');
+  if (!existing) {
+    const styleSheet = document.createElement('style');
+    styleSheet.id = 'nyx-prompt-styles';
+    styleSheet.innerText = styles;
+    document.head.appendChild(styleSheet);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Voice Waveform Visualizer Component
+// ---------------------------------------------------------------------------
+interface VoiceRecorderProps {
+  isRecording: boolean;
+  onStop: () => void;
+  visualizerBars?: number;
+}
+
+const VoiceWaveformBars: React.FC<{ bars: number }> = memo(({ bars }) => (
+  <div className="w-full h-8 flex items-center justify-center gap-1 px-4">
+    {Array.from({ length: bars }, (_, i) => {
+      const peakPct = `${Math.round(30 + (Math.sin(i * 0.65) + 1) * 0.5 * 65)}%`;
+      return (
+        <motion.div
+          key={i}
+          className="w-1 rounded-full bg-white/75"
+          animate={{ height: ['22%', peakPct, '28%'] }}
+          transition={{
+            repeat: Infinity,
+            duration: 0.65 + (i % 5) * 0.12,
+            ease: 'easeInOut',
+          }}
+          style={{ minHeight: 4, maxHeight: 32 }}
+        />
+      );
+    })}
+  </div>
+));
+VoiceWaveformBars.displayName = 'VoiceWaveformBars';
+
+const VoiceRecorder: React.FC<VoiceRecorderProps> = memo(({ isRecording, visualizerBars = 32 }) => {
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isRecording) {
+      setSeconds(0);
+      return;
+    }
+    const interval = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(interval);
+  }, [isRecording]);
+
+  const formatTime = (totalSecs: number) => {
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  return (
+    <div className="flex flex-col items-center justify-center w-full py-2 select-none">
+      <div className="flex items-center gap-2 mb-2">
+        <div className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+        <span className="font-mono text-xs text-white/90 font-semibold tracking-wider tabular-nums">
+          {formatTime(seconds)}
+        </span>
+        <span className="text-[11px] uppercase font-mono tracking-wider text-red-400/90 ml-1">
+          Listening &amp; Transcribing
+        </span>
+      </div>
+      <VoiceWaveformBars bars={visualizerBars} />
+    </div>
+  );
+});
+VoiceRecorder.displayName = 'VoiceRecorder';
+
+// ---------------------------------------------------------------------------
+// Image Full Lightbox Dialog Preview
+// ---------------------------------------------------------------------------
+interface ImageViewDialogProps {
+  imageUrl: string | null;
+  onClose: () => void;
+}
+
+const ImageViewDialog: React.FC<ImageViewDialogProps> = ({ imageUrl, onClose }) => {
+  useEffect(() => {
+    if (!imageUrl) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [imageUrl, onClose]);
+
+  if (!imageUrl) return null;
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+        />
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.95 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
+          className="relative z-50 max-w-[90vw] md:max-w-[800px] max-h-[85vh] bg-card border border-border rounded-xl overflow-hidden shadow-2xl flex flex-col"
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute right-3 top-3 z-10 rounded-full bg-popover/90 hover:bg-muted border border-border p-1.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            aria-label="Close image preview"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <div className="p-2 flex items-center justify-center overflow-auto">
+            <img
+              src={imageUrl}
+              alt="Attachment preview"
+              className="w-full max-h-[80vh] object-contain rounded-lg"
+            />
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
 };
 
-export const ChatPromptInput: React.FC<ChatPromptInputProps> = ({
-  prompt,
-  onPromptChange,
-  onSubmit,
-  isLoading,
-  onStop,
-  currentModelId,
-  currentModel,
-  providerStatuses,
-  gatewayUrls,
-  onModelSelect,
-  onClearHistory,
-  onModelSettingsChange,
-  modelSettings,
-  getCustomModelIcon,
-  alignDropdown = 'top',
-  pendingImages,
-  onRemoveImage,
-  onImagesChange,
-  pendingFiles,
-  onRemoveFile,
-  onAttachFiles,
-}) => {
-  const [isFocused, setIsFocused] = useState(false);
-  const isSubmitting = useRef(false);
-  const localSettings = modelSettings;
-  const cloudModelId = useNyxStore((state) => state.cloudModelId);
-  const localModelId = useNyxStore((state) => state.localModelId);
-  const webSearchEnabled = useAppStore((state) => state.webSearchEnabled);
-  const toggleWebSearch = useAppStore((state) => state.toggleWebSearch);
+// ---------------------------------------------------------------------------
+// Main ChatPromptInput Capsule Component
+// ---------------------------------------------------------------------------
+export const ChatPromptInput: React.FC<ChatPromptInputProps> = memo(
+  ({
+    prompt,
+    onPromptChange,
+    onSubmit,
+    isLoading,
+    onStop,
+    currentModelId,
+    currentModel,
+    providerStatuses,
+    gatewayUrls,
+    onModelSelect,
+    onClearHistory,
+    onModelSettingsChange,
+    modelSettings,
+    getCustomModelIcon,
+    alignDropdown = 'top',
+    placeholder,
+    pendingImages,
+    onRemoveImage,
+    onImagesChange,
+    pendingFiles,
+    onRemoveFile,
+    onAttachFiles,
+  }) => {
+    const isSubmitting = useRef(false);
+    const submitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const promptBoxRef = useRef<HTMLDivElement>(null);
+    const lastPasteTimeRef = useRef<number>(0);
+    const dragCounter = useRef<number>(0);
+    const MAX_ATTACHMENTS = 4;
+    const [attachmentsRef] = useAutoAnimate<HTMLDivElement>({
+      duration: 200,
+      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+    });
 
-  const hasModelSelected = !!cloudModelId || !!localModelId || !!currentModelId;
+    const [isDragging, setIsDragging] = useState(false);
+    const [selectedImageModal, setSelectedImageModal] = useState<string | null>(null);
+    const [isToolMenuOpen, setIsToolMenuOpen] = useState(false);
+    const [visibleTemplates, setVisibleTemplates] = useState<PromptTemplate[]>([]);
+    const [templateSelectedIndex, setTemplateSelectedIndex] = useState(0);
+    const toolsMenuRef = useRef<HTMLDivElement>(null);
+    const templatesMenuRef = useRef<HTMLDivElement>(null);
+    const resizeRafRef = useRef<number | null>(null);
 
-  const [isVoiceActive, setIsVoiceActive] = useState(false);
-  const [voiceEngine, setVoiceEngine] = useState<'browser' | 'vad'>('browser');
-  const [showVoiceMenu, setShowVoiceMenu] = useState(false);
-  const vadRef = useRef<MicVAD | null>(null);
-  const sttRef = useRef<SpeechToTextHelper | null>(null);
-  const basePromptRef = useRef('');
+    const activePromptTool = useAppStore((state) => state.activePromptTool);
+    const setActivePromptTool = useAppStore((state) => state.setActivePromptTool);
 
-  useEffect(() => {
-    return () => {
-      if (vadRef.current) vadRef.current.pause();
-      if (sttRef.current) sttRef.current.stop();
+    const webSearchEnabled = useAppStore((state) => state.webSearchEnabled);
+    const toggleWebSearch = useAppStore((state) => state.toggleWebSearch);
+    const deepResearchEnabled = useAppStore((state) => state.deepResearchEnabled);
+    const toggleDeepResearch = useAppStore((state) => state.toggleDeepResearch);
+    const reasoningEnabled = useAppStore((state) => state.reasoningEnabled);
+    const toggleReasoning = useAppStore((state) => state.toggleReasoning);
+    const geminiThinkingLevel = useAppStore((state) => state.geminiThinkingLevel);
+    const setGeminiThinkingLevel = useAppStore((state) => state.setGeminiThinkingLevel);
+
+    const handleToggleSearch = () => {
+      toggleWebSearch();
     };
-  }, []);
 
-  const [voiceStatus, setVoiceStatus] = useState<
-    'listening' | 'processing' | 'transcribing' | 'error'
-  >('listening');
-  const [voiceError, setVoiceError] = useState('');
-  const [voiceTranscript, setVoiceTranscript] = useState('');
+    const handleToggleThink = () => {
+      toggleReasoning();
+    };
 
-  const toggleVoice = useCallback(async () => {
-    if (isVoiceActive) {
-      if (voiceEngine === 'vad') {
-        if (vadRef.current) {
-          vadRef.current.pause();
-          vadRef.current = null;
-        }
-      } else {
-        if (sttRef.current) {
-          sttRef.current.stop();
-          sttRef.current = null;
-        }
-      }
-      setIsVoiceActive(false);
-      toast.info('Voice input stopped');
-    } else {
-      setIsVoiceActive(true);
-      basePromptRef.current = prompt;
+    // File picker ref
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
-      if (voiceEngine === 'vad') {
-        setVoiceStatus('listening');
-        setVoiceError('');
-        setVoiceTranscript('');
+    // Global store hooks
+    const cloudModelId = useNyxStore((state) => state.cloudModelId);
+    const localModelId = useNyxStore((state) => state.localModelId);
 
+    const hasModelSelected = !!cloudModelId || !!localModelId || !!currentModelId;
+
+    // Local model capabilities
+    const providerStr = String(currentModel?.provider ?? '');
+
+    const localLibraryModels = useModelStore((s) => s.localLibraryModels);
+    const localModelDef = useMemo(() => {
+      return findLocalModelDef(currentModelId, localLibraryModels);
+    }, [currentModelId, localLibraryModels]);
+
+    const capabilities = getModelCapabilities(currentModelId || '', providerStr);
+    const supportsVision = localModelDef
+      ? !!(localModelDef.capabilities?.vision ?? localModelDef.supports_vision)
+      : currentModel != null && 'capabilities' in currentModel
+        ? !!(currentModel as any).capabilities?.vision
+        : capabilities.supportsVision;
+    const supportsReasoning = localModelDef
+      ? !!(localModelDef.capabilities?.reasoning ?? localModelDef.supports_reasoning)
+      : currentModel != null && 'capabilities' in currentModel
+        ? !!(currentModel as any).capabilities?.reasoning
+        : capabilities.supportsReasoning;
+    const supportsAudio = localModelDef
+      ? !!((localModelDef.capabilities as any)?.audio ?? localModelDef.supports_audio)
+      : currentModel != null && 'capabilities' in currentModel
+        ? !!(currentModel as any).capabilities?.audio
+        : (capabilities.supportsAudio ?? false);
+
+    const isReasoningActive = Boolean(supportsReasoning && reasoningEnabled);
+
+    // Dynamic prompt template suggestions when typing '/'
+    useEffect(() => {
+      if (prompt.startsWith('/')) {
+        const query = prompt.slice(1).toLowerCase().trim();
+        let custom: PromptTemplate[] = [];
         try {
-          const myvad = await initVoiceMode(
-            // onSpeechStart
-            () => {
-              setVoiceStatus('listening');
-            },
-            // onSpeechEnd
-            (text: string) => {
-              setVoiceStatus('transcribing');
-              if (text.trim()) {
-                setVoiceTranscript(text);
-                onPromptChange(basePromptRef.current + (basePromptRef.current ? ' ' : '') + text);
-                toast.success('Speech transcribed successfully');
-              }
-              // Wait 1.5s then automatically close
-              setTimeout(() => {
-                setIsVoiceActive(false);
-                if (vadRef.current) {
-                  vadRef.current.pause();
-                  vadRef.current = null;
-                }
-              }, 1500);
-            },
-            // onMisfire
-            () => {
-              toast.info('VAD misfire (no clear speech detected)');
-            },
-            // onError
-            (err: string) => {
-              setVoiceStatus('error');
-              setVoiceError(err);
-              toast.error(err);
-              setIsVoiceActive(false);
+          const saved =
+            typeof window !== 'undefined' ? localStorage.getItem('nyx_prompt_templates') : null;
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+              custom = parsed
+                .filter((item) => item && typeof item === 'object')
+                .map((item: any, idx: number) => ({
+                  id: String(item.id || item.title || `custom-template-${idx}`),
+                  name: String(item.title || item.name || `Template ${idx + 1}`),
+                  content: String(item.content || ''),
+                  type: 'custom',
+                }))
+                .filter((t) => t.content.trim().length > 0);
             }
-          );
-          vadRef.current = myvad;
-          if (myvad) myvad.start();
-        } catch (err) {
-          toast.error('Failed to initialize microphone');
-          setIsVoiceActive(false);
+          }
+        } catch (e) {
+          console.warn('Failed reading prompt templates safely:', e);
         }
-      } else {
-        toast.success('Speech-to-Text active... Speak now');
-        try {
-          const helper = new SpeechToTextHelper({
-            onResult: (text, isFinal) => {
-              onPromptChange(basePromptRef.current + (basePromptRef.current ? ' ' : '') + text);
-            },
-            onEnd: () => {
-              setIsVoiceActive(false);
-            },
-            onError: (err) => {
-              toast.error(err);
-              setIsVoiceActive(false);
-            },
-          });
-          sttRef.current = helper;
-          helper.start();
-        } catch (err) {
-          toast.error('Speech Recognition not supported or failed');
-          setIsVoiceActive(false);
-        }
-      }
-    }
-  }, [isVoiceActive, voiceEngine, prompt, onPromptChange]);
 
-  const [visibleTemplates, setVisibleTemplates] = useState<PromptTemplate[]>([]);
-  const [templateSelectedIndex, setTemplateSelectedIndex] = useState(0);
-
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const [localSelectedImages, setLocalSelectedImages] = useState<
-    { name: string; mimeType: string; data: string }[]
-  >([]);
-
-  const selectedImages = pendingImages ?? localSelectedImages;
-
-  const updateImages = useCallback(
-    (
-      updater:
-        | { name: string; mimeType: string; data: string }[]
-        | ((
-            prev: { name: string; mimeType: string; data: string }[]
-          ) => { name: string; mimeType: string; data: string }[])
-    ) => {
-      const nextImages = typeof updater === 'function' ? updater(selectedImages) : updater;
-      if (pendingImages !== undefined) {
-        if (onImagesChange) {
-          onImagesChange(nextImages);
-        }
-      } else {
-        setLocalSelectedImages(nextImages);
-      }
-    },
-    [selectedImages, pendingImages, onImagesChange]
-  );
-
-  const [showAttachMenu, setShowAttachMenu] = useState(false);
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const docInputRef = useRef<HTMLInputElement>(null);
-  const codeInputRef = useRef<HTMLInputElement>(null);
-  const audioInputRef = useRef<HTMLInputElement>(null);
-  const lastPasteTimeRef = useRef<number>(0);
-  const MAX_ATTACHMENTS = 4;
-
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    try {
-      const currentTotal = (selectedImages?.length ?? 0) + (pendingFiles?.length ?? 0);
-      if (currentTotal >= MAX_ATTACHMENTS) {
-        toast.error(`Maximum limit of ${MAX_ATTACHMENTS} attachments reached.`);
-        return;
-      }
-      const fileList = Array.from(files);
-      const remainingSlots = MAX_ATTACHMENTS - currentTotal;
-      if (fileList.length > remainingSlots) {
-        toast.warning(
-          `Only ${remainingSlots} attachment${remainingSlots > 1 ? 's' : ''} added. Maximum limit is ${MAX_ATTACHMENTS}.`
+        const all = [...DEFAULT_PROMPT_TEMPLATES, ...custom];
+        const filtered = query
+          ? all.filter(
+              (t) =>
+                t.name.toLowerCase().includes(query) ||
+                t.id.toLowerCase().includes(query) ||
+                t.content.toLowerCase().includes(query)
+            )
+          : all;
+        setVisibleTemplates(filtered);
+        setTemplateSelectedIndex((prev) =>
+          filtered.length > 0 ? Math.min(prev, filtered.length - 1) : 0
         );
+      } else {
+        setVisibleTemplates([]);
       }
-      onAttachFiles(fileList.slice(0, remainingSlots));
-    } catch (error: any) {
-      toast.error(`File attach failed: ${error.message}`);
-    } finally {
-      e.target.value = '';
-    }
-  };
+    }, [prompt]);
 
-  const removeImage = (index: number) => {
-    if (onRemoveImage) {
-      onRemoveImage(index);
-    } else {
-      updateImages((prev) => prev.filter((_, i) => i !== index));
-    }
-  };
+    // Dynamically compute accepted file types based on active model capabilities
+    const acceptedFileTypes = useMemo(() => {
+      const types: string[] = [
+        // Standard documents, text and code files processable by all models
+        '.txt',
+        '.md',
+        '.markdown',
+        '.pdf',
+        '.doc',
+        '.docx',
+        '.rtf',
+        '.csv',
+        '.tsv',
+        '.json',
+        '.xml',
+        '.yaml',
+        '.yml',
+        '.toml',
+        '.log',
+        '.ts',
+        '.tsx',
+        '.js',
+        '.jsx',
+        '.mjs',
+        '.cjs',
+        '.py',
+        '.rs',
+        '.go',
+        '.java',
+        '.c',
+        '.cpp',
+        '.h',
+        '.hpp',
+        '.cs',
+        '.php',
+        '.rb',
+        '.swift',
+        '.kt',
+        '.sql',
+        '.html',
+        '.css',
+        '.scss',
+        '.sh',
+        '.bash',
+        '.env',
+      ];
 
-  const providerStr = String(currentModel?.provider ?? '');
-  // Also check localModelId directly — a local model might not yet be in
-  // mergedModels (store still loading), but localModelId is always set.
-  const localModelId_store = useNyxStore((state) => state.localModelId);
-  const isLocalModel = !!(
-    currentModelId &&
-    (providerStr === 'nyx-native' ||
-      (!currentModel && currentModelId) ||
-      localModelId_store === currentModelId)
-  );
+      // Only allow selecting images if model supports vision
+      if (supportsVision) {
+        types.unshift('image/*', '.png', '.jpg', '.jpeg', '.webp', '.gif');
+      }
 
-  // Look up the active local model's capabilities from useModelStore directly.
-  // This is the most reliable source: it reads from the Rust backend via
-  // loadLocalLibraryModels() and isn't subject to the prop chain being stale.
-  const localLibraryModels = useModelStore((s) => s.localLibraryModels);
-  const localModelDef = useMemo(() => {
-    return findLocalModelDef(currentModelId, localLibraryModels);
-  }, [currentModelId, localLibraryModels]);
+      // Only allow selecting audio if model supports audio
+      if (supportsAudio) {
+        types.push('audio/*', '.mp3', '.wav', '.ogg', '.m4a', '.flac', '.webm');
+      }
 
-  // ── Context window max ────────────────────────────────────────────────────
-  let maxContext = 131072;
-  if (
-    localModelDef?.context_length &&
-    typeof localModelDef.context_length === 'number' &&
-    localModelDef.context_length > 0
-  ) {
-    maxContext = localModelDef.context_length;
-  } else if (localModelDef?.specs?.contextWindow) {
-    const val = String(localModelDef.specs.contextWindow).toUpperCase();
-    const cleanVal = val.replace(/\(.*?\)/g, '').trim();
+      return types.join(',');
+    }, [supportsVision, supportsAudio]);
 
-    if (cleanVal.includes('B')) {
-      maxContext = parseInt(cleanVal.replace('B', '').trim()) * 1024 * 1024 * 1024;
-    } else if (cleanVal.includes('M')) {
-      maxContext = parseInt(cleanVal.replace('M', '').trim()) * 1024 * 1024;
-    } else if (cleanVal.includes('K')) {
-      maxContext = parseInt(cleanVal.replace('K', '').trim()) * 1024;
-    } else {
-      maxContext = parseInt(cleanVal.trim()) || 131072;
-    }
-  }
+    // Voice recording state (Real-time live streaming Speech-to-Text)
+    const [isVoiceActive, setIsVoiceActive] = useState(false);
+    const sttRef = useRef<SpeechToTextHelper | null>(null);
+    const basePromptRef = useRef('');
 
-  // Respect Auto (0) or user-configured context. Never force 8192 over native capacity.
-  const storedCtx = localSettings.contextSize ?? 0;
+    // Images state
+    const [localSelectedImages, setLocalSelectedImages] = useState<
+      { name: string; mimeType: string; data: string }[]
+    >([]);
+    const selectedImages = pendingImages ?? localSelectedImages;
 
-  // Auto-save the corrected value only if user set a non-zero value exceeding model max.
-  useEffect(() => {
-    if (storedCtx > 0 && storedCtx > maxContext && currentModelId) {
-      updateLocal('contextSize', maxContext);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentModelId, maxContext, storedCtx]);
-
-  const capabilities = getModelCapabilities(currentModelId || '');
-  // Priority: 1) useModelStore metadata  2) currentModel prop metadata  3) string heuristic
-  const supportsVision = localModelDef
-    ? !!(localModelDef.capabilities?.vision ?? localModelDef.supports_vision)
-    : currentModel != null && 'capabilities' in currentModel
-      ? !!(currentModel as any).capabilities?.vision
-      : capabilities.supportsVision;
-  const supportsReasoning = localModelDef
-    ? !!(localModelDef.capabilities?.reasoning ?? localModelDef.supports_reasoning)
-    : currentModel != null && 'capabilities' in currentModel
-      ? !!(currentModel as any).capabilities?.reasoning
-      : capabilities.supportsReasoning;
-  const supportsAudio = localModelDef
-    ? !!((localModelDef.capabilities as any)?.audio ?? localModelDef.supports_audio)
-    : currentModel != null && 'capabilities' in currentModel
-      ? !!(currentModel as any).capabilities?.audio
-      : (capabilities.supportsAudio ?? false);
-  const [showReasoningMenu, setShowReasoningMenu] = useState(false);
-
-  const isGeminiProvider =
-    providerStr === 'gemini' ||
-    Boolean(
-      currentModelId &&
-      (currentModelId.toLowerCase().includes('gemini') ||
-        currentModelId.toLowerCase().includes('gemma'))
+    const updateImages = useCallback(
+      (
+        updater:
+          | { name: string; mimeType: string; data: string }[]
+          | ((
+              prev: { name: string; mimeType: string; data: string }[]
+            ) => { name: string; mimeType: string; data: string }[])
+      ) => {
+        const nextImages = typeof updater === 'function' ? updater(selectedImages) : updater;
+        if (pendingImages !== undefined) {
+          if (onImagesChange) onImagesChange(nextImages);
+        } else {
+          setLocalSelectedImages(nextImages);
+        }
+      },
+      [selectedImages, pendingImages, onImagesChange]
     );
 
-  const reasoningEnabled = useAppStore((s) => s.reasoningEnabled);
-  const toggleReasoning = useAppStore((s) => s.toggleReasoning);
-  const geminiThinkingLevel = useAppStore((s) => s.geminiThinkingLevel);
-  const setGeminiThinkingLevel = useAppStore((s) => s.setGeminiThinkingLevel);
+    const removeImage = (index: number) => {
+      if (onRemoveImage) {
+        onRemoveImage(index);
+      } else {
+        updateImages((prev) => prev.filter((_, i) => i !== index));
+      }
+    };
 
-  const loadLocalLibraryModels = useModelStore((s) => s.loadLocalLibraryModels);
+    // Voice stop & cleanup
+    const stopVoice = useCallback(() => {
+      if (sttRef.current) {
+        try {
+          sttRef.current.abort();
+          sttRef.current.destroy();
+        } catch (e) {
+          console.warn('Error during voice teardown:', e);
+        }
+        sttRef.current = null;
+      }
+      setIsVoiceActive(false);
+      basePromptRef.current = '';
+    }, []);
 
-  // Eagerly load local model metadata if a local model is active but the
-  // store list is empty (e.g. ModelSelector hasn't mounted yet this session).
-  useEffect(() => {
-    if (isLocalModel && localLibraryModels.length === 0) {
-      loadLocalLibraryModels();
-    }
-  }, [isLocalModel, localLibraryModels.length, loadLocalLibraryModels]);
-
-  const handlePaste = useCallback(
-    (e: React.ClipboardEvent<HTMLTextAreaElement> | ClipboardEvent) => {
-      const now = Date.now();
-      if (now - lastPasteTimeRef.current < 250) {
-        e.preventDefault();
+    // Voice toggle
+    const toggleVoice = useCallback(async () => {
+      if (isVoiceActive) {
+        stopVoice();
+        toast.info('Voice input stopped');
         return;
       }
-      lastPasteTimeRef.current = now;
 
-      const clipboardData =
-        (e as React.ClipboardEvent<HTMLTextAreaElement>).clipboardData ||
-        (e as ClipboardEvent).clipboardData;
-      if (!clipboardData) return;
+      // Defensive: tear down any stale instance first
+      if (sttRef.current) {
+        try {
+          sttRef.current.abort();
+          sttRef.current.destroy();
+        } catch {}
+        sttRef.current = null;
+      }
 
-      const items = clipboardData.items;
-      const filesToAttach: File[] = [];
+      setIsVoiceActive(true);
+      basePromptRef.current = prompt.trim();
 
-      if (items && items.length > 0) {
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          if (item.kind === 'file') {
-            const file = item.getAsFile();
-            if (file) {
-              filesToAttach.push(file);
+      try {
+        const helper = new SpeechToTextHelper({
+          onResult: (text) => {
+            if (text) {
+              const base = basePromptRef.current;
+              onPromptChange(base ? `${base} ${text}` : text);
             }
+          },
+          onEnd: () => {
+            setIsVoiceActive(false);
+            basePromptRef.current = '';
+          },
+          onError: (err) => {
+            toast.error(err || 'Speech recognition error');
+            stopVoice();
+          },
+        });
+
+        if (!helper.isSupported()) {
+          try {
+            const { WhisperSpeechToText } = await import('@src/features/voice/whisperStt');
+            const whisper = new WhisperSpeechToText({
+              onResult: (text) => {
+                if (text) {
+                  const base = basePromptRef.current;
+                  onPromptChange(base ? `${base} ${text}` : text);
+                }
+              },
+              onStatusChange: (status) => {
+                if (status === 'loading-model') {
+                  toast.info('Initializing on-device Whisper...');
+                } else if (status === 'transcribing') {
+                  toast.info('Transcribing audio...');
+                }
+              },
+              onError: (err) => {
+                toast.error(err);
+                stopVoice();
+              },
+            });
+            if (whisper.isSupported()) {
+              sttRef.current = whisper as any;
+              await whisper.start();
+              toast.success('On-device Whisper listening... Speak now');
+              return;
+            }
+          } catch (whisperErr) {
+            console.warn('Whisper STT fallback unavailable:', whisperErr);
           }
+          toast.error('Microphone/Speech recognition is not supported on this device.');
+          setIsVoiceActive(false);
+          return;
         }
-      }
 
-      if (filesToAttach.length === 0 && clipboardData.files && clipboardData.files.length > 0) {
-        for (let i = 0; i < clipboardData.files.length; i++) {
-          const file = clipboardData.files[i];
-          if (file) {
-            filesToAttach.push(file);
-          }
+        sttRef.current = helper;
+        helper.start();
+        toast.success('Listening... Speak now');
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to start speech recognition');
+        stopVoice();
+      }
+    }, [isVoiceActive, stopVoice, prompt, onPromptChange]);
+
+    useEffect(() => {
+      return () => {
+        if (sttRef.current) {
+          try {
+            sttRef.current.abort();
+            sttRef.current.destroy();
+          } catch {}
+          sttRef.current = null;
         }
+        if (submitTimeoutRef.current) {
+          clearTimeout(submitTimeoutRef.current);
+        }
+      };
+    }, []);
+
+    // Textarea auto-resize batched on animation frame to avoid synchronous layout thrashing per keystroke
+    const adjustHeight = useCallback((reset?: boolean) => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      if (reset || !ta.value) {
+        if (resizeRafRef.current !== null) {
+          cancelAnimationFrame(resizeRafRef.current);
+          resizeRafRef.current = null;
+        }
+        if (ta.style.height !== '40px') {
+          ta.style.height = '40px';
+        }
+        return;
       }
+      if (resizeRafRef.current !== null) {
+        cancelAnimationFrame(resizeRafRef.current);
+      }
+      resizeRafRef.current = requestAnimationFrame(() => {
+        resizeRafRef.current = null;
+        const el = textareaRef.current;
+        if (!el) return;
+        el.style.height = '40px';
+        const nextHeight = Math.max(40, Math.min(el.scrollHeight, 180));
+        el.style.height = `${nextHeight}px`;
+      });
+    }, []);
 
-      if (filesToAttach.length > 0) {
-        e.preventDefault();
+    useEffect(() => {
+      adjustHeight(!prompt);
+      return () => {
+        if (resizeRafRef.current !== null) {
+          cancelAnimationFrame(resizeRafRef.current);
+          resizeRafRef.current = null;
+        }
+      };
+    }, [prompt, adjustHeight]);
 
+    useEffect(() => {
+      const handleResize = () => adjustHeight();
+      window.addEventListener('resize', handleResize);
+      return () => window.removeEventListener('resize', handleResize);
+    }, [adjustHeight]);
+
+    // Dismiss tools / template menus on outside click or Escape
+    useEffect(() => {
+      if (!isToolMenuOpen && visibleTemplates.length === 0) return;
+
+      const handlePointerDown = (e: MouseEvent) => {
+        const target = e.target as Node;
+        if (isToolMenuOpen && toolsMenuRef.current && !toolsMenuRef.current.contains(target)) {
+          setIsToolMenuOpen(false);
+        }
+        if (
+          visibleTemplates.length > 0 &&
+          templatesMenuRef.current &&
+          !templatesMenuRef.current.contains(target) &&
+          !promptBoxRef.current?.contains(target)
+        ) {
+          setVisibleTemplates([]);
+        }
+      };
+
+      const handleKeyDownDismiss = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setIsToolMenuOpen(false);
+          setVisibleTemplates([]);
+        }
+      };
+
+      document.addEventListener('mousedown', handlePointerDown);
+      window.addEventListener('keydown', handleKeyDownDismiss);
+      return () => {
+        document.removeEventListener('mousedown', handlePointerDown);
+        window.removeEventListener('keydown', handleKeyDownDismiss);
+      };
+    }, [isToolMenuOpen, visibleTemplates.length]);
+
+    // File attach handler with model guards and validation
+    const handleIncomingFiles = useCallback(
+      (files: File[]) => {
+        if (!files || files.length === 0) return;
         const currentTotal = (selectedImages?.length ?? 0) + (pendingFiles?.length ?? 0);
         if (currentTotal >= MAX_ATTACHMENTS) {
           toast.error(`Maximum limit of ${MAX_ATTACHMENTS} attachments reached.`);
           return;
         }
 
-        const imageFiles: File[] = [];
-        const nonImageFiles: File[] = [];
-
-        for (const file of filesToAttach) {
-          if (file.type.startsWith('image/')) {
-            imageFiles.push(file);
-          } else {
-            nonImageFiles.push(file);
+        // Filter out files that are too large (max 25MB) or empty (0 bytes)
+        const MAX_FILE_SIZE = 25 * 1024 * 1024;
+        const validSizeFiles = files.filter((f) => {
+          if (f.size > MAX_FILE_SIZE) {
+            toast.error(`File "${f.name}" exceeds maximum allowed size (25MB).`);
+            return false;
           }
-        }
+          if (f.size === 0) {
+            toast.error(`File "${f.name}" is empty (0 bytes).`);
+            return false;
+          }
+          return true;
+        });
 
-        // Check vision capability
-        if (imageFiles.length > 0 && !supportsVision) {
-          toast.error(
-            `The selected model (${currentModel?.name || currentModelId || 'current model'}) does not support image attachments. Switch to a vision-capable model to analyze images.`
-          );
-        }
+        if (validSizeFiles.length === 0) return;
 
-        // Check audio capability
-        const audioFiles = nonImageFiles.filter(
+        const imageFiles = validSizeFiles.filter((f) => f.type.startsWith('image/'));
+        const audioFiles = validSizeFiles.filter(
           (f) => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac|webm)$/i.test(f.name)
         );
+
+        if (imageFiles.length > 0 && !supportsVision) {
+          toast.error(
+            `The selected model (${currentModel?.name || currentModelId || 'current model'}) does not support images. Switch to a vision model.`
+          );
+        }
         if (audioFiles.length > 0 && !supportsAudio) {
           toast.error(
-            `The selected model (${currentModel?.name || currentModelId || 'current model'}) does not support audio attachments.`
+            `The selected model (${currentModel?.name || currentModelId || 'current model'}) does not support audio files.`
           );
         }
 
-        const validFiles = filesToAttach.filter((f) => {
+        const validFiles = validSizeFiles.filter((f) => {
           if (f.type.startsWith('image/')) return supportsVision;
           const isAudio =
             f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac|webm)$/i.test(f.name);
           if (isAudio) return supportsAudio;
-          return true; // Documents, PDF, code
+          return true;
         });
 
-        if (validFiles.length > 0) {
+        if (validFiles.length > 0 && onAttachFiles) {
           const remainingSlots = MAX_ATTACHMENTS - currentTotal;
           if (validFiles.length > remainingSlots) {
             toast.warning(
-              `Only ${remainingSlots} attachment${remainingSlots > 1 ? 's' : ''} added. Maximum limit is ${MAX_ATTACHMENTS}.`
+              `Only ${remainingSlots} attachment${remainingSlots > 1 ? 's' : ''} added. Maximum is ${MAX_ATTACHMENTS}.`
             );
           }
           onAttachFiles(validFiles.slice(0, remainingSlots));
         }
-      }
-    },
-    [
-      onAttachFiles,
-      supportsVision,
-      supportsAudio,
-      currentModel,
-      currentModelId,
-      selectedImages,
-      pendingFiles,
-    ]
-  );
+      },
+      [
+        selectedImages?.length,
+        pendingFiles?.length,
+        supportsVision,
+        supportsAudio,
+        currentModel?.name,
+        currentModelId,
+        onAttachFiles,
+      ]
+    );
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isLoading) {
-        e.preventDefault();
-        onStop();
-        toast.info('Generation stopped');
+    const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (e.target.files) {
+        handleIncomingFiles(Array.from(e.target.files));
+        e.target.value = '';
       }
+    };
 
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
-        e.preventDefault();
-        onClearHistory();
-        toast.success('Context reset');
+    // Drag & drop with drag counter to eliminate drag flicker on child elements
+    const handleDragEnter = (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragCounter.current += 1;
+      setIsDragging(true);
+    };
+
+    const handleDragOver = (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'copy';
+      setIsDragging(true);
+    };
+
+    const handleDragLeave = (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragCounter.current -= 1;
+      if (dragCounter.current <= 0) {
+        dragCounter.current = 0;
+        setIsDragging(false);
       }
+    };
 
-      // Quick shortcut to trigger document attach (Ctrl+Shift+U)
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'u') {
-        e.preventDefault();
-        docInputRef.current?.click();
+    const handleDrop = (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragCounter.current = 0;
+      setIsDragging(false);
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleIncomingFiles(Array.from(e.dataTransfer.files));
       }
+    };
 
-      // Quick shortcut to trigger image attach (Ctrl+Shift+I)
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'i') {
-        if (supportsVision) {
+    // Clipboard paste handler
+    const handlePaste = useCallback(
+      (e: React.ClipboardEvent<HTMLTextAreaElement> | ClipboardEvent) => {
+        const now = Date.now();
+        if (now - lastPasteTimeRef.current < 250) {
           e.preventDefault();
-          imageInputRef.current?.click();
-        } else {
-          toast.error(`The selected model does not support image attachments.`);
+          return;
+        }
+        lastPasteTimeRef.current = now;
+
+        const clipboardData =
+          (e as React.ClipboardEvent<HTMLTextAreaElement>).clipboardData ||
+          (e as ClipboardEvent).clipboardData;
+        if (!clipboardData) return;
+
+        const items = clipboardData.items;
+        const filesToAttach: File[] = [];
+
+        if (items && items.length > 0) {
+          for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (item.kind === 'file') {
+              const file = item.getAsFile();
+              if (file) filesToAttach.push(file);
+            }
+          }
+        }
+
+        if (filesToAttach.length === 0 && clipboardData.files && clipboardData.files.length > 0) {
+          for (let i = 0; i < clipboardData.files.length; i++) {
+            const file = clipboardData.files[i];
+            if (file) filesToAttach.push(file);
+          }
+        }
+
+        if (filesToAttach.length > 0) {
+          e.preventDefault();
+          handleIncomingFiles(filesToAttach);
+        }
+      },
+      [handleIncomingFiles]
+    );
+
+    // Global keyboard shortcuts
+    useEffect(() => {
+      const handleGlobalKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && isLoading) {
+          e.preventDefault();
+          onStop();
+          toast.info('Generation stopped');
+        }
+        if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          onClearHistory();
+          toast.success('Context reset');
+        }
+        if (
+          (e.metaKey || e.ctrlKey) &&
+          e.shiftKey &&
+          (e.key.toLowerCase() === 'u' || e.key.toLowerCase() === 'i')
+        ) {
+          if (e.key.toLowerCase() === 'i' && !supportsVision) {
+            toast.error('Selected model does not support image attachments');
+            return;
+          }
+          e.preventDefault();
+          fileInputRef.current?.click();
+        }
+      };
+
+      const handleWindowPaste = (e: ClipboardEvent) => {
+        if (e.defaultPrevented) return;
+        const target = e.target as HTMLElement;
+        if (
+          target &&
+          (target === textareaRef.current ||
+            target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.isContentEditable ||
+            (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))
+        ) {
+          return;
+        }
+        if (
+          (e.clipboardData?.items &&
+            Array.from(e.clipboardData.items).some((i) => i.kind === 'file')) ||
+          (e.clipboardData?.files && e.clipboardData.files.length > 0)
+        ) {
+          handlePaste(e);
+        }
+      };
+
+      window.addEventListener('keydown', handleGlobalKeyDown);
+      window.addEventListener('paste', handleWindowPaste);
+      return () => {
+        window.removeEventListener('keydown', handleGlobalKeyDown);
+        window.removeEventListener('paste', handleWindowPaste);
+      };
+    }, [isLoading, onStop, onClearHistory, handlePaste, supportsVision]);
+
+    // Submission handler with defensive error boundary & rollback
+    const handleSubmit = async (e?: React.SyntheticEvent) => {
+      e?.preventDefault();
+      if (isVoiceActive) {
+        stopVoice();
+      }
+      const hasFiles = Boolean(pendingFiles && pendingFiles.length > 0);
+      const trimmedPrompt = prompt.trim();
+      if (
+        (!trimmedPrompt && selectedImages.length === 0 && !hasFiles) ||
+        isLoading ||
+        isSubmitting.current
+      ) {
+        return;
+      }
+      if (!hasModelSelected) {
+        toast.error('Please select a model first');
+        return;
+      }
+
+      isSubmitting.current = true;
+      const finalPrompt = trimmedPrompt;
+      const submittedImages = [...selectedImages];
+      const previousPrompt = prompt;
+
+      // Optimistic UI clear
+      onPromptChange('');
+      updateImages([]);
+      adjustHeight(true);
+
+      try {
+        if (document.activeElement instanceof HTMLElement) {
+          try {
+            document.activeElement.blur();
+          } catch {
+            // ignore blur failure
+          }
+        }
+        const success = await onSubmit(finalPrompt, submittedImages);
+        // If submission explicitly failed, restore prompt & images so user work is never lost
+        if (success === false) {
+          onPromptChange(previousPrompt);
+          updateImages(submittedImages);
+        }
+      } catch (err: any) {
+        console.error('Failed to submit prompt:', err);
+        toast.error(err?.message || 'Failed to send message');
+        onPromptChange(previousPrompt);
+        updateImages(submittedImages);
+      } finally {
+        if (submitTimeoutRef.current) {
+          clearTimeout(submitTimeoutRef.current);
+        }
+        submitTimeoutRef.current = setTimeout(() => {
+          isSubmitting.current = false;
+        }, 350);
+      }
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      // If the user is currently composing with an IME (Chinese, Japanese, Korean), never submit
+      if (e.nativeEvent.isComposing || (e as any).keyCode === 229) {
+        return;
+      }
+
+      if (visibleTemplates.length > 0 && prompt.startsWith('/')) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setVisibleTemplates([]);
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setTemplateSelectedIndex((i) => Math.min(i + 1, visibleTemplates.length - 1));
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setTemplateSelectedIndex((i) => Math.max(i - 1, 0));
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          const clampedIndex = Math.max(
+            0,
+            Math.min(templateSelectedIndex, visibleTemplates.length - 1)
+          );
+          const t = visibleTemplates[clampedIndex];
+          if (t) {
+            onPromptChange(t.content);
+            setVisibleTemplates([]);
+            setTimeout(() => textareaRef.current?.focus(), 0);
+          }
+          return;
         }
       }
-    };
 
-    const handleWindowPaste = (e: ClipboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (
-        target &&
-        (target === textareaRef.current ||
-          target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA')
-      ) {
-        return;
-      }
-      if (
-        (e.clipboardData?.items &&
-          Array.from(e.clipboardData.items).some((i) => i.kind === 'file')) ||
-        (e.clipboardData?.files && e.clipboardData.files.length > 0)
-      ) {
-        handlePaste(e);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('paste', handleWindowPaste);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('paste', handleWindowPaste);
-    };
-  }, [isLoading, onStop, onClearHistory, handlePaste, supportsVision]);
-
-  const updateLocal = useCallback(
-    (key: string, value: any) => {
-      onModelSettingsChange({ ...modelSettings, [key]: value });
-    },
-    [modelSettings, onModelSettingsChange]
-  );
-
-  const resetLocalSettings = useCallback(() => {
-    onModelSettingsChange({
-      ...modelSettings,
-      gpuLayers: undefined,
-      contextSize: 32768,
-      batchSize: 0,
-      threads: 0,
-      temperature: 0.3,
-      topP: 0.95,
-      topK: 40,
-      flashAttention: true,
-      kvCacheType: 'auto',
-      useMlock: false,
-      disableKvOffload: false,
-    });
-    toast.success('Settings reset to smart auto-defaults');
-  }, [modelSettings, onModelSettingsChange]);
-
-  const adjustHeight = (reset?: boolean) => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    if (reset) {
-      ta.style.height = '32px';
-      return;
-    }
-    ta.style.height = '32px';
-    ta.style.height = `${Math.max(32, Math.min(ta.scrollHeight, 150))}px`;
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (visibleTemplates.length > 0 && prompt.startsWith('/')) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setTemplateSelectedIndex((i) => Math.min(i + 1, visibleTemplates.length - 1));
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setTemplateSelectedIndex((i) => Math.max(i - 1, 0));
-        return;
-      }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        const t = visibleTemplates[templateSelectedIndex];
-        if (t) {
-          onPromptChange(t.content);
-          setTimeout(() => textareaRef.current?.focus(), 0);
-        }
-        return;
+        handleSubmit(e);
       }
-    }
+    };
 
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSubmit(e);
-    }
-  };
-
-  const handleSubmit = async (e?: React.SyntheticEvent) => {
-    e?.preventDefault();
     const hasFiles = Boolean(pendingFiles && pendingFiles.length > 0);
-    if (
-      (!prompt.trim() && selectedImages.length === 0 && !hasFiles) ||
-      isLoading ||
-      isSubmitting.current
-    )
-      return;
-    if (!hasModelSelected) {
-      toast.error('Please select a model first');
-      return;
-    }
+    const hasContent = prompt.trim() !== '' || selectedImages.length > 0 || hasFiles;
+    const canSubmit = hasContent && hasModelSelected && !isLoading;
 
-    isSubmitting.current = true;
+    const currentPlaceholder =
+      activePromptTool === 'diagram'
+        ? 'Describe the diagram or flowchart to design...'
+        : activePromptTool === 'presentation'
+          ? 'Describe the slides or presentation deck to create...'
+          : webSearchEnabled
+            ? 'Search the web...'
+            : isReasoningActive
+              ? 'Think deeply...'
+              : placeholder || 'Type your message here...';
 
-    // Capture the current prompt and images before clearing them optimistically
-    const submittedPrompt = prompt;
-    const submittedImages = selectedImages;
-
-    // Optimistically clear the input UI instantly from the component's side
-    onPromptChange('');
-    updateImages([]);
-    adjustHeight(true);
-
-    try {
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-
-      // Pass the captured values to the submit handler
-      await onSubmit(submittedPrompt, submittedImages);
-
-      // Note: We no longer clear the prompt here at the end.
-      // If we did, and the user started typing a new prompt during generation, it would be wiped out.
-      // The parent component (ChatPage) handles restoring the prompt if generation fails.
-    } finally {
-      setTimeout(() => {
-        isSubmitting.current = false;
-      }, 500);
-    }
-  };
-
-  const hasFiles = Boolean(pendingFiles && pendingFiles.length > 0);
-  const canSubmit =
-    (!!prompt.trim() || selectedImages.length > 0 || hasFiles) && hasModelSelected && !isLoading;
-
-  const gpuModeLabel =
-    localSettings.gpuLayers === 0
-      ? 'CPU Only'
-      : localSettings.gpuLayers < 20
-        ? 'Minimal'
-        : localSettings.gpuLayers < 50
-          ? 'Partial'
-          : localSettings.gpuLayers < 90
-            ? 'Balanced'
-            : 'Full VRAM';
-  const gpuColor =
-    localSettings.gpuLayers === 0
-      ? 'text-muted-foreground'
-      : localSettings.gpuLayers < 50
-        ? 'text-primary/70'
-        : 'text-primary';
-
-  return (
-    <div className="shrink-0 w-full flex flex-col items-center pb-3 pt-1.5 bg-background z-30 gap-2 px-3 md:px-4">
-      <div className="relative w-full max-w-2xl mx-auto transition-all duration-500 ease-out">
-        {/* ── Chat Prompt Capsule ─────────────────────── */}
-        <motion.form
-          onSubmit={handleSubmit}
-          layout
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="relative w-full"
-        >
+    return (
+      <div className="w-full flex flex-col items-center pb-6 pt-2 bg-transparent z-30 px-3 md:px-4 pointer-events-none">
+        <div className="relative w-full max-w-4xl lg:max-w-5xl mx-auto pointer-events-auto">
+          {/* Prompt Templates Dropdown */}
           {visibleTemplates.length > 0 && prompt.startsWith('/') && (
-            <div className="absolute bottom-[calc(100%+8px)] left-0 w-full max-h-60 overflow-y-auto bg-popover/90 backdrop-blur-xl border border-border rounded-md shadow-sm z-50 flex flex-col p-2 scrollbar-none">
-              <div className="px-3 py-2 border-b border-border/40 flex items-center gap-2">
-                <Layers size={14} className="text-muted-foreground" />
-                <span className="text-xs font-bold text-foreground/80">Prompt Templates</span>
+            <div
+              ref={templatesMenuRef}
+              className="absolute bottom-[calc(100%+10px)] left-0 w-full max-h-72 overflow-y-auto custom-scrollbar bg-popover/95 backdrop-blur-xl border border-border-strong rounded-xl shadow-2xl z-50 flex flex-col p-2"
+            >
+              <div className="px-3 py-1.5 border-b border-white/10 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers size={13} className="text-zinc-400" />
+                  <span className="text-xs font-bold text-zinc-200">Prompt Templates</span>
+                </div>
+                <PromptTemplateManager
+                  onSelectTemplate={(content) => {
+                    onPromptChange(content);
+                    setTimeout(() => textareaRef.current?.focus(), 0);
+                  }}
+                />
               </div>
-              <div className="flex flex-col gap-1 mt-2">
+              <div className="flex flex-col gap-1 mt-1.5">
                 {visibleTemplates.map((t, idx) => (
                   <button
                     key={t.id}
@@ -752,10 +1069,10 @@ export const ChatPromptInput: React.FC<ChatPromptInputProps> = ({
                       setTimeout(() => textareaRef.current?.focus(), 0);
                     }}
                     onMouseEnter={() => setTemplateSelectedIndex(idx)}
-                    className={`flex flex-col text-left px-3 py-2 rounded-md transition-all ${
+                    className={`flex flex-col text-left px-3 py-2 rounded-xl transition-all cursor-pointer ${
                       idx === templateSelectedIndex
-                        ? 'bg-accent/10 text-foreground font-medium'
-                        : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+                        ? 'bg-white/10 text-white font-medium'
+                        : 'text-zinc-400 hover:bg-white/5 hover:text-white'
                     }`}
                   >
                     <span className="text-sm font-semibold">{t.name}</span>
@@ -766,568 +1083,423 @@ export const ChatPromptInput: React.FC<ChatPromptInputProps> = ({
             </div>
           )}
 
-          <div className="w-full flex flex-col bg-card border border-border focus-within:border-border-strong rounded-xl p-1 transition-colors duration-200">
-            <motion.div
-              variants={tagContainerVariants}
-              initial="hidden"
-              animate="visible"
-              className="flex items-center justify-between px-1.5 py-0.5 border-b border-border/30 overflow-visible select-none h-6 gap-1.5"
-            >
-              <div className="flex items-center gap-1">
-                {/* Attachment Menu Button (+) */}
-                <div className="relative flex items-center shrink-0">
-                  <motion.button
-                    variants={tagItemVariants}
-                    whileHover={{ y: -1, scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    type="button"
-                    onClick={() => setShowAttachMenu((prev) => !prev)}
-                    className={`flex items-center justify-center w-5 h-5 rounded border transition-all cursor-pointer shrink-0 ${
-                      showAttachMenu
-                        ? 'bg-primary/20 border-primary text-primary shadow-xs'
-                        : 'bg-secondary border-border hover:border-border-strong hover:text-foreground text-muted-foreground'
-                    }`}
-                    title="Attach files (Document, Code, Image, Audio)"
-                    aria-label="Attach files"
-                  >
-                    <Plus
-                      size={11}
-                      className={`transition-transform duration-200 ${showAttachMenu ? 'rotate-45 text-primary' : ''}`}
-                    />
-                  </motion.button>
-
-                  <AnimatePresence>
-                    {showAttachMenu && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-40"
-                          onClick={() => setShowAttachMenu(false)}
-                        />
-                        <motion.div
-                          initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                          transition={{ duration: 0.15, ease: 'easeOut' }}
-                          className="absolute bottom-full mb-2 left-0 w-52 bg-card/95 backdrop-blur-xl border border-white/10 rounded-lg shadow-2xl z-50 p-1.5 flex flex-col gap-1"
-                        >
-                          <div className="px-2 py-1 text-[9px] font-mono uppercase tracking-wider text-muted-foreground/70 border-b border-border/30">
-                            Attach to Prompt
-                          </div>
-
-                          {/* Document */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowAttachMenu(false);
-                              docInputRef.current?.click();
-                            }}
-                            className="flex items-center justify-between px-2 py-1.5 rounded-md text-xs text-left hover:bg-muted/60 transition-colors text-foreground cursor-pointer group"
-                          >
-                            <div className="flex items-center gap-2">
-                              <FileText
-                                size={13}
-                                className="text-blue-400 group-hover:scale-110 transition-transform"
-                              />
-                              <div className="flex flex-col">
-                                <span className="font-medium text-[11px]">Document</span>
-                                <span className="text-[8px] text-muted-foreground">
-                                  PDF, TXT, MD, DOCX
-                                </span>
-                              </div>
-                            </div>
-                          </button>
-
-                          {/* Code File */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowAttachMenu(false);
-                              codeInputRef.current?.click();
-                            }}
-                            className="flex items-center justify-between px-2 py-1.5 rounded-md text-xs text-left hover:bg-muted/60 transition-colors text-foreground cursor-pointer group"
-                          >
-                            <div className="flex items-center gap-2">
-                              <Code2
-                                size={13}
-                                className="text-emerald-400 group-hover:scale-110 transition-transform"
-                              />
-                              <div className="flex flex-col">
-                                <span className="font-medium text-[11px]">Code File</span>
-                                <span className="text-[8px] text-muted-foreground">
-                                  TS, PY, RS, GO, JSON...
-                                </span>
-                              </div>
-                            </div>
-                          </button>
-
-                          {/* Image (Gated on supportsVision) */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (supportsVision) {
-                                setShowAttachMenu(false);
-                                imageInputRef.current?.click();
-                              }
-                            }}
-                            disabled={!supportsVision}
-                            className={`flex items-center justify-between px-2 py-1.5 rounded-md text-xs text-left transition-colors ${
-                              supportsVision
-                                ? 'hover:bg-muted/60 text-foreground cursor-pointer group'
-                                : 'opacity-40 text-muted-foreground cursor-not-allowed'
-                            }`}
-                            title={
-                              supportsVision ? 'Attach Images' : 'Model does not support vision'
-                            }
-                          >
-                            <div className="flex items-center gap-2">
-                              <ImageIcon
-                                size={13}
-                                className={
-                                  supportsVision
-                                    ? 'text-amber-400 group-hover:scale-110 transition-transform'
-                                    : 'text-muted-foreground'
-                                }
-                              />
-                              <div className="flex flex-col">
-                                <span className="font-medium text-[11px]">Image</span>
-                                <span className="text-[8px] text-muted-foreground">
-                                  PNG, JPG, WEBP
-                                </span>
-                              </div>
-                            </div>
-                            {!supportsVision && (
-                              <span className="text-[7px] font-mono px-1 py-0.5 rounded bg-muted/80 text-muted-foreground/80">
-                                No Vision
-                              </span>
-                            )}
-                          </button>
-
-                          {/* Audio (Gated on supportsAudio) */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (supportsAudio) {
-                                setShowAttachMenu(false);
-                                audioInputRef.current?.click();
-                              }
-                            }}
-                            disabled={!supportsAudio}
-                            className={`flex items-center justify-between px-2 py-1.5 rounded-md text-xs text-left transition-colors ${
-                              supportsAudio
-                                ? 'hover:bg-muted/60 text-foreground cursor-pointer group'
-                                : 'opacity-40 text-muted-foreground cursor-not-allowed'
-                            }`}
-                            title={supportsAudio ? 'Attach Audio' : 'Model does not support audio'}
-                          >
-                            <div className="flex items-center gap-2">
-                              <Music
-                                size={13}
-                                className={
-                                  supportsAudio
-                                    ? 'text-purple-400 group-hover:scale-110 transition-transform'
-                                    : 'text-muted-foreground'
-                                }
-                              />
-                              <div className="flex flex-col">
-                                <span className="font-medium text-[11px]">Audio File</span>
-                                <span className="text-[8px] text-muted-foreground">
-                                  MP3, WAV, M4A, OGG
-                                </span>
-                              </div>
-                            </div>
-                            {!supportsAudio && (
-                              <span className="text-[7px] font-mono px-1 py-0.5 rounded bg-muted/80 text-muted-foreground/80">
-                                No Audio
-                              </span>
-                            )}
-                          </button>
-                        </motion.div>
-                      </>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                {/* Hidden specialized file pickers */}
-                <input
-                  type="file"
-                  multiple
-                  ref={imageInputRef}
-                  accept="image/*"
-                  onChange={handleFileInputChange}
-                  className="hidden"
-                />
-                <input
-                  type="file"
-                  multiple
-                  ref={docInputRef}
-                  accept=".pdf,.doc,.docx,.txt,.md,.rtf,.csv,.json,.log"
-                  onChange={handleFileInputChange}
-                  className="hidden"
-                />
-                <input
-                  type="file"
-                  multiple
-                  ref={codeInputRef}
-                  accept=".ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.h,.hpp,.cs,.php,.rb,.swift,.kt,.sql,.html,.css,.scss,.yaml,.yml,.toml,.sh,.bash,.json,.env"
-                  onChange={handleFileInputChange}
-                  className="hidden"
-                />
-                <input
-                  type="file"
-                  multiple
-                  ref={audioInputRef}
-                  accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.webm"
-                  onChange={handleFileInputChange}
-                  className="hidden"
-                />
-                <motion.button
-                  variants={tagItemVariants}
-                  whileHover={{ y: -1, scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  type="button"
-                  onClick={toggleWebSearch}
-                  className={`flex items-center gap-1 h-5 px-2 rounded border transition-all text-left cursor-pointer shrink-0 ${
-                    webSearchEnabled
-                      ? 'bg-primary/10 border-primary/30 text-primary'
-                      : 'bg-secondary border-border hover:border-border-strong hover:text-foreground text-muted-foreground'
-                  }`}
-                  aria-label="Toggle web search"
+          {/* ── Main Prompt Composer (Minimalist Elevated Surface) ────────── */}
+          <div
+            ref={promptBoxRef}
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={cn(
+              'nyx-prompt-capsule relative w-full rounded-xl border border-border bg-card p-3 shadow-sm transition-colors duration-150 flex flex-col gap-2 hover:border-border-strong focus-within:border-border-strong',
+              isDragging && 'border-primary/60 bg-popover',
+              isVoiceActive && 'border-destructive/60'
+            )}
+          >
+            {/* Attachment Previews Area */}
+            {(selectedImages.length > 0 || (pendingFiles && pendingFiles.length > 0)) &&
+              !isVoiceActive && (
+                <div
+                  ref={attachmentsRef}
+                  className="flex flex-wrap gap-2 px-1 pt-0.5 pb-2 border-b border-border transition-colors"
                 >
-                  <Globe className="w-3 h-3" />
-                  <span className="text-[9px] font-semibold tracking-tight">Web Search</span>
-                </motion.button>
-
-                {supportsReasoning && (
-                  <motion.button
-                    variants={tagItemVariants}
-                    whileHover={{ y: -1, scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={toggleReasoning}
-                    className={`flex items-center gap-1 h-5 px-2 rounded border transition-all text-left cursor-pointer shrink-0 ${
-                      reasoningEnabled
-                        ? 'bg-violet-500/10 border-violet-500/35 text-violet-400 font-semibold'
-                        : 'bg-secondary border-border hover:border-border-strong hover:text-foreground text-muted-foreground'
-                    }`}
-                    title={
-                      reasoningEnabled
-                        ? 'Reasoning is active (Click to disable thinking)'
-                        : 'Reasoning is disabled (Click to enable thinking)'
-                    }
-                    aria-label="Toggle reasoning"
-                  >
-                    <Brain className="w-3 h-3" />
-                    <span className="text-[9px] font-semibold tracking-tight">
-                      Reasoning {reasoningEnabled ? 'ON' : 'OFF'}
-                    </span>
-                  </motion.button>
-                )}
-
-                {reasoningEnabled && supportsReasoning && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.92 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.92 }}
-                    className="flex items-center bg-secondary/90 border border-border/80 rounded px-1 py-0 gap-0.5 h-5 shrink-0"
-                  >
-                    <span className="text-[8px] font-mono font-medium text-muted-foreground/60 mr-0.5">
-                      Budget:
-                    </span>
-                    {(['low', 'medium', 'max'] as const).map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => setGeminiThinkingLevel(lvl)}
-                        className={`px-1 py-0 text-[8px] font-mono rounded uppercase transition-colors cursor-pointer ${
-                          geminiThinkingLevel === lvl
-                            ? 'bg-violet-500/25 text-violet-300 font-bold border border-violet-500/40'
-                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
-                        }`}
-                        title={`Set Gemini Thinking Budget to ${lvl.toUpperCase()}`}
-                      >
-                        {lvl === 'low' ? 'Low' : lvl === 'medium' ? 'Med' : 'Max'}
-                      </button>
-                    ))}
-                  </motion.div>
-                )}
-
-                <div className="flex items-center">
-                  <PromptTemplateManager
-                    onSelectTemplate={(content) => {
-                      onPromptChange(content);
-                      setTimeout(() => textareaRef.current?.focus(), 0);
-                    }}
-                  />
-                </div>
-
-                {/* Divider */}
-                <div className="w-px h-3 bg-border/40 mx-0.5" />
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {/* Voice Input Tag with Dropdown */}
-                <div className="relative flex items-center shrink-0">
-                  <motion.button
-                    variants={tagItemVariants}
-                    whileTap={{ scale: 0.95 }}
-                    type="button"
-                    onClick={toggleVoice}
-                    className={`flex items-center justify-center w-5 h-5 rounded-l border transition-all cursor-pointer shrink-0 hover:scale-105 ${
-                      isVoiceActive
-                        ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-600 dark:text-emerald-400 font-bold'
-                        : 'bg-secondary border-border text-muted-foreground hover:text-emerald-500 hover:border-emerald-500/40'
-                    }`}
-                    title={isVoiceActive ? 'Stop Voice Input' : 'Voice Input'}
-                  >
-                    <Mic
-                      size={10}
-                      className={
-                        isVoiceActive
-                          ? 'animate-pulse text-emerald-500 dark:text-emerald-400'
-                          : 'text-muted-foreground'
-                      }
-                    />
-                  </motion.button>
-                  <motion.button
-                    variants={tagItemVariants}
-                    whileTap={{ scale: 0.95 }}
-                    type="button"
-                    onClick={() => setShowVoiceMenu((prev) => !prev)}
-                    className={`flex items-center justify-center w-3.5 h-5 rounded-r border-y border-r transition-all cursor-pointer shrink-0 hover:scale-105 ${
-                      isVoiceActive
-                        ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-secondary border-border text-muted-foreground hover:text-emerald-500 hover:border-emerald-500/40'
-                    }`}
-                    title="Choose Voice Engine"
-                  >
-                    <ChevronDown size={7} />
-                  </motion.button>
-
-                  <AnimatePresence>
-                    {showVoiceMenu && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-40"
-                          onClick={() => setShowVoiceMenu(false)}
-                        />
-                        <motion.div
-                          initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                          className="absolute bottom-full mb-2 right-0 w-48 bg-popover border border-border rounded-md shadow-[0_8px_32px_rgba(0,0,0,0.12)] z-50 p-1 flex flex-col gap-0.5"
-                        >
-                          <div className="px-2 py-1 text-[8px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border/40 mb-1">
-                            Voice Engine
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVoiceEngine('browser');
-                              setShowVoiceMenu(false);
-                              toast.info('Switched to Browser Speech API');
-                            }}
-                            className={`flex items-center justify-between px-2.5 py-1.5 rounded text-[10px] text-left transition-colors ${
-                              voiceEngine === 'browser'
-                                ? 'bg-accent/10 text-foreground font-semibold'
-                                : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
-                            }`}
-                          >
-                            <span>Browser Speech API (Native)</span>
-                            {voiceEngine === 'browser' && (
-                              <Check size={10} className="text-accent" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVoiceEngine('vad');
-                              setShowVoiceMenu(false);
-                              toast.info('Switched to Local VAD');
-                            }}
-                            className={`flex items-center justify-between px-2.5 py-1.5 rounded text-[10px] text-left transition-colors ${
-                              voiceEngine === 'vad'
-                                ? 'bg-accent/10 text-foreground font-semibold'
-                                : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
-                            }`}
-                          >
-                            <span>Local VAD (Model-based)</span>
-                            {voiceEngine === 'vad' && <Check size={10} className="text-accent" />}
-                          </button>
-                        </motion.div>
-                      </>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </div>
-            </motion.div>
-
-            <div
-              className={`w-full bg-background border rounded-lg px-2.5 py-1.5 mt-1 flex flex-col gap-1 relative transition-all duration-300 border-border ${
-                isFocused ? 'border-accent/40 ring-1 ring-accent/25' : ''
-              }`}
-            >
-              {(selectedImages.length > 0 || (pendingFiles && pendingFiles.length > 0)) && (
-                <div className="flex flex-wrap gap-2 px-1 py-1 border-b border-border/40 pb-2 mb-1">
                   {/* Images */}
-                  {selectedImages.map((img, idx) => (
-                    <div
-                      key={`img-${idx}`}
-                      className="relative group/img flex items-center gap-2 p-1.5 bg-muted/80 border border-white/10 rounded-md pr-6"
-                    >
-                      <img
-                        src={`data:${img.mimeType};base64,${img.data}`}
-                        alt={img.name}
-                        className="w-7 h-7 rounded object-cover bg-background shrink-0"
-                      />
-                      <div className="flex flex-col min-w-0 max-w-[120px]">
-                        <span className="text-[9px] font-semibold text-foreground truncate">
-                          {img.name}
-                        </span>
-                        <span className="text-[7px] text-muted-foreground uppercase font-mono">
-                          {img.mimeType.split('/')[1] || 'IMAGE'}
-                        </span>
+                  {selectedImages.map((img, idx) => {
+                    const srcUrl = `data:${img.mimeType};base64,${img.data}`;
+                    return (
+                      <div key={`img-${idx}`} className="relative group">
+                        <div
+                          className="w-14 h-14 rounded-lg overflow-hidden cursor-pointer border border-border bg-background hover:opacity-90 transition-opacity"
+                          onClick={() => setSelectedImageModal(srcUrl)}
+                          title="Click to expand preview"
+                        >
+                          <img src={srcUrl} alt={img.name} className="h-full w-full object-cover" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeImage(idx);
+                          }}
+                          className="absolute -top-1.5 -right-1.5 rounded-full bg-popover border border-border-strong p-1 text-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors cursor-pointer"
+                          title="Remove image"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => removeImage(idx)}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted-foreground/10 transition-all cursor-pointer"
-                        title="Remove image"
-                      >
-                        <X size={10} />
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
 
-                  {/* Documents, Code, and Audio Files */}
+                  {/* Documents, Code, Audio Files */}
                   {pendingFiles?.map((file) => (
                     <div
                       key={file.id}
-                      className="relative group/file flex items-center gap-2 p-1.5 bg-muted/80 border border-white/10 rounded-md pr-6 shrink-0 shadow-2xs"
+                      className="relative group flex items-center gap-2 p-1.5 px-2 bg-muted/60 border border-border rounded-lg pr-7 shrink-0"
                     >
-                      <div className="w-7 h-7 rounded bg-background/80 border border-white/5 flex items-center justify-center shrink-0">
+                      <div className="w-7 h-7 rounded-md bg-background border border-border flex items-center justify-center shrink-0 text-muted-foreground">
                         {file.type === 'code' ? (
-                          <Code2 size={13} className="text-emerald-400" />
+                          <Code2 size={14} />
                         ) : file.type === 'audio' ? (
-                          <Music size={13} className="text-purple-400" />
+                          <Music size={14} />
                         ) : (
-                          <FileText size={13} className="text-blue-400" />
+                          <FileText size={14} />
                         )}
                       </div>
                       <div className="flex flex-col min-w-0 max-w-[130px]">
                         <span
-                          className="text-[9px] font-semibold text-foreground truncate"
+                          className="text-[11px] font-medium text-foreground truncate"
                           title={file.name}
                         >
                           {file.name}
                         </span>
-                        <span className="text-[7px] text-muted-foreground font-mono">
+                        <span className="text-[11px] text-muted-foreground font-mono">
                           {(file.size / 1024).toFixed(1)} KB · {file.type.toUpperCase()}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => onRemoveFile && onRemoveFile(file.id)}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted-foreground/10 transition-all cursor-pointer"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                         title={`Remove ${file.name}`}
                       >
-                        <X size={10} />
+                        <X size={12} />
                       </button>
                     </div>
                   ))}
                 </div>
               )}
-              {/* Voice indicator animation if listening */}
-              {isVoiceActive && (
-                <div className="absolute top-2 right-2 flex items-center gap-[2px] h-3 z-10 select-none pointer-events-none bg-background/80 px-1.5 py-0.5 rounded-full border border-emerald-500/20">
-                  <span className="w-1 h-1 bg-emerald-500 rounded-full animate-ping" />
-                  <span className="text-[8px] text-emerald-500 font-bold uppercase tracking-wider font-mono">
-                    REC
-                  </span>
-                  <div className="flex items-center gap-[1px] h-1.5 ml-1">
-                    <span className="w-[1px] h-full bg-emerald-500 rounded-md animate-[bounce_0.5s_infinite_100ms]" />
-                    <span className="w-[1px] h-full bg-emerald-500 rounded-md animate-[bounce_0.5s_infinite_200ms]" />
-                    <span className="w-[1px] h-full bg-emerald-500 rounded-md animate-[bounce_0.5s_infinite_300ms]" />
-                  </div>
-                </div>
-              )}
 
-              {/* Submit / Stop button - absolute bottom right */}
-              <div className="absolute bottom-1.5 right-1.5 z-10 select-none">
-                {isLoading ? (
-                  <motion.button
-                    whileHover={{
-                      scale: 1.02,
-                    }}
-                    whileTap={{ scale: 0.95 }}
+            {/* Live Voice Recording Visualizer */}
+            {isVoiceActive && (
+              <div className="w-full pb-1 border-b border-border mb-1">
+                <VoiceRecorder isRecording={isVoiceActive} onStop={stopVoice} visualizerBars={32} />
+              </div>
+            )}
+
+            {/* Text Input Area */}
+            <div className="w-full opacity-100">
+              <textarea
+                ref={textareaRef}
+                value={prompt}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  onPromptChange(val);
+                  setTemplateSelectedIndex(0);
+                  if (isVoiceActive) {
+                    basePromptRef.current = val.trim();
+                  }
+                }}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                placeholder={currentPlaceholder}
+                disabled={isLoading}
+                rows={1}
+                className="flex w-full rounded-md border-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/75 focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50 min-h-[38px] resize-none outline-none"
+              />
+            </div>
+
+            {/* ── Actions Row ─────────────────────── */}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              {/* Left Controls: Attach, Search, Research, Reasoning, Tools */}
+              <div className="flex items-center gap-1 flex-wrap opacity-100 visible">
+                <Tooltip
+                  side="bottom"
+                  content={
+                    supportsVision
+                      ? 'Attach files (images, documents, code)'
+                      : 'Attach files (documents, code)'
+                  }
+                >
+                  <button
                     type="button"
-                    onClick={onStop}
-                    aria-label="Stop generating"
-                    className="h-7 px-2.5 rounded bg-destructive/10 text-destructive hover:bg-destructive/20 flex items-center justify-center gap-1 border border-destructive/20 text-[9px] font-bold tracking-wider uppercase transition-colors cursor-pointer"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex h-7 w-7 text-muted-foreground cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-muted/70 hover:text-foreground"
+                    aria-label="Upload files"
                   >
-                    <StopCircle className="w-3.5 h-3.5" />
-                    Stop
-                  </motion.button>
-                ) : (
-                  <motion.button
-                    whileHover={{
-                      scale: canSubmit ? 1.04 : 1,
-                    }}
-                    whileTap={{ scale: canSubmit ? 0.96 : 1 }}
-                    type="submit"
-                    disabled={!canSubmit}
-                    aria-label="Send message"
-                    className={`h-8 w-8 min-h-[32px] min-w-[32px] sm:h-7 sm:w-7 rounded flex items-center justify-center transition-colors border cursor-pointer ${
-                      canSubmit
-                        ? 'bg-primary text-primary-foreground border-primary font-bold'
-                        : 'bg-muted border-transparent text-muted-foreground/30 cursor-not-allowed'
-                    }`}
+                    <Paperclip className="h-4 w-4" />
+                  </button>
+                </Tooltip>
+
+                <input
+                  type="file"
+                  multiple
+                  ref={fileInputRef}
+                  accept={acceptedFileTypes}
+                  onChange={handleFileInputChange}
+                  className="hidden"
+                />
+
+                {/* Web Search Button */}
+                <Tooltip
+                  side="bottom"
+                  content={webSearchEnabled ? 'Disable Web Search' : 'Enable Web Search'}
+                >
+                  <button
+                    type="button"
+                    onClick={handleToggleSearch}
+                    aria-pressed={webSearchEnabled}
+                    className={cn(
+                      'rounded-md transition-colors flex items-center gap-1.5 px-2 h-7 text-xs font-medium border cursor-pointer select-none',
+                      webSearchEnabled
+                        ? 'bg-muted border-border-strong text-foreground'
+                        : 'bg-transparent border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                    )}
+                    aria-label="Toggle web search"
                   >
-                    <Send size={12} />
-                  </motion.button>
-                )}
+                    <Globe className="w-3.5 h-3.5 shrink-0" />
+                    {webSearchEnabled && <span>Search</span>}
+                  </button>
+                </Tooltip>
+
+                {/* Deep Research Toggle Button */}
+                <Tooltip
+                  side="bottom"
+                  content={deepResearchEnabled ? 'Disable Deep Research' : 'Enable Deep Research'}
+                >
+                  <button
+                    type="button"
+                    onClick={toggleDeepResearch}
+                    aria-pressed={deepResearchEnabled}
+                    className={cn(
+                      'rounded-md transition-colors flex items-center gap-1.5 px-2 h-7 text-xs font-medium border cursor-pointer select-none',
+                      deepResearchEnabled
+                        ? 'bg-muted border-border-strong text-foreground'
+                        : 'bg-transparent border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                    )}
+                    aria-label="Toggle deep research"
+                  >
+                    <Microscope className="w-3.5 h-3.5 shrink-0" />
+                    {deepResearchEnabled && <span>Deep</span>}
+                  </button>
+                </Tooltip>
+
+                {/* Thinking / Reasoning Button */}
+                {supportsReasoning ? (
+                  <div className="flex items-center gap-1">
+                    <Tooltip
+                      side="bottom"
+                      content={isReasoningActive ? 'Disable Thinking' : 'Enable Thinking'}
+                    >
+                      <button
+                        type="button"
+                        onClick={handleToggleThink}
+                        aria-pressed={isReasoningActive}
+                        className={cn(
+                          'rounded-md transition-colors flex items-center gap-1.5 px-2 h-7 text-xs font-medium border cursor-pointer select-none',
+                          isReasoningActive
+                            ? 'bg-muted border-border-strong text-foreground'
+                            : 'bg-transparent border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                        )}
+                        aria-label="Toggle reasoning"
+                      >
+                        <BrainCog className="w-3.5 h-3.5 shrink-0" />
+                        {isReasoningActive && <span>Think</span>}
+                      </button>
+                    </Tooltip>
+
+                    {isReasoningActive && (
+                      <div className="hidden sm:flex items-center bg-background border border-border rounded-md p-0.5 gap-0.5 h-7">
+                        {(['low', 'medium', 'max'] as const).map((lvl) => (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => setGeminiThinkingLevel(lvl)}
+                            className={cn(
+                              'px-1.5 py-0.5 text-[11px] font-mono rounded capitalize transition-colors cursor-pointer',
+                              geminiThinkingLevel === lvl
+                                ? 'bg-muted text-foreground font-medium'
+                                : 'text-muted-foreground hover:text-foreground'
+                            )}
+                            title={`${lvl} thinking budget`}
+                          >
+                            {lvl === 'medium' ? 'Med' : lvl}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
+                {/* Tools Selector */}
+                <div ref={toolsMenuRef} className="flex items-center gap-1">
+                  <Tooltip
+                    side="bottom"
+                    disabled={isToolMenuOpen}
+                    content={isToolMenuOpen ? 'Close tools' : 'Tools'}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolMenuOpen((prev) => !prev);
+                      }}
+                      className={cn(
+                        'rounded-md transition-colors flex items-center justify-center w-7 h-7 border cursor-pointer select-none',
+                        isToolMenuOpen || activePromptTool
+                          ? 'bg-muted border-border-strong text-foreground'
+                          : 'bg-transparent border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                      )}
+                      aria-label="Toggle tools menu"
+                      aria-expanded={isToolMenuOpen}
+                    >
+                      <Wrench className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
+
+                  {isToolMenuOpen ? (
+                    <div className="flex items-center bg-popover border border-border rounded-md p-0.5 gap-0.5 h-7">
+                      <Tooltip side="bottom" content="Diagram Studio">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = activePromptTool === 'diagram' ? null : 'diagram';
+                            setActivePromptTool(next);
+                            if (next) setIsToolMenuOpen(false);
+                          }}
+                          className={cn(
+                            'px-1.5 h-6 rounded transition-colors flex items-center gap-1 text-[11px] font-medium cursor-pointer',
+                            activePromptTool === 'diagram'
+                              ? 'bg-primary text-primary-foreground'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                          )}
+                          aria-label="Diagram Studio"
+                        >
+                          <Network className="w-3 h-3" />
+                        </button>
+                      </Tooltip>
+
+                      <Tooltip side="bottom" content="Slidev Presentation">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next =
+                              activePromptTool === 'presentation' ? null : 'presentation';
+                            setActivePromptTool(next);
+                            if (next) setIsToolMenuOpen(false);
+                          }}
+                          className={cn(
+                            'px-1.5 h-6 rounded transition-colors flex items-center gap-1 text-[11px] font-medium cursor-pointer',
+                            activePromptTool === 'presentation'
+                              ? 'bg-primary text-primary-foreground'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                          )}
+                          aria-label="Slidev Presentation"
+                        >
+                          <Presentation className="w-3 h-3" />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  ) : activePromptTool ? (
+                    <button
+                      type="button"
+                      onClick={() => setActivePromptTool(null)}
+                      title="Click to deactivate tool"
+                      aria-label={
+                        activePromptTool === 'diagram' ? 'Diagram Studio' : 'Slidev Presentation'
+                      }
+                      className="flex items-center gap-1 rounded-md px-2 h-7 text-[11px] font-medium bg-muted border border-border-strong text-foreground hover:bg-muted/80 cursor-pointer transition-colors"
+                    >
+                      {activePromptTool === 'diagram' ? (
+                        <Network className="w-3 h-3" />
+                      ) : (
+                        <Presentation className="w-3 h-3" />
+                      )}
+                      <span>{activePromptTool === 'diagram' ? 'Diagram' : 'Slides'}</span>
+                      <X className="w-3 h-3 text-muted-foreground" />
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
-              <div className="flex items-start gap-1.5 px-0.5 pr-9">
-                <textarea
-                  ref={textareaRef}
-                  value={prompt}
-                  onFocus={() => setIsFocused(true)}
-                  onBlur={() => setIsFocused(false)}
-                  onChange={(e) => {
-                    onPromptChange(e.target.value);
-                    adjustHeight();
-                    setTemplateSelectedIndex(0);
-                  }}
-                  onKeyDown={handleKeyDown}
-                  onPaste={handlePaste}
-                  placeholder={
-                    supportsVision
-                      ? 'Message NYX... (Ctrl+V to paste images, PDFs, code, audio)'
-                      : 'Message NYX... (Ctrl+V to paste PDFs, code, text)'
-                  }
-                  className="flex-1 bg-transparent border-none focus:ring-0 text-sm py-0.5 px-1 resize-none min-h-[32px] max-h-[150px] font-medium outline-none text-foreground/90 placeholder:text-muted-foreground/40 focus:outline-none"
-                  style={{ scrollbarWidth: 'none' }}
-                />
+              {/* Right Action Buttons: Clear (X) + Mic + Send/Stop */}
+              <div className="flex items-center gap-1">
+                {hasContent && !isLoading && (
+                  <Tooltip side="bottom" content="Clear input">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPromptChange('');
+                        basePromptRef.current = '';
+                        if (isVoiceActive) {
+                          stopVoice();
+                        }
+                        if (selectedImages.length > 0) {
+                          updateImages([]);
+                        }
+                        adjustHeight(true);
+                      }}
+                      aria-label="Clear input"
+                      className="h-7 w-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer select-none"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                )}
+
+                <Tooltip
+                  side="bottom"
+                  content={isVoiceActive ? 'Stop voice recording' : 'Voice input'}
+                >
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    disabled={isLoading}
+                    aria-label={isVoiceActive ? 'Stop voice recording' : 'Voice input'}
+                    className={cn(
+                      'h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer select-none',
+                      isVoiceActive
+                        ? 'bg-destructive text-destructive-foreground'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 disabled:opacity-40 disabled:cursor-not-allowed'
+                    )}
+                  >
+                    {isVoiceActive ? (
+                      <StopCircle className="h-4 w-4" />
+                    ) : (
+                      <Mic className="h-4 w-4" />
+                    )}
+                  </button>
+                </Tooltip>
+
+                <Tooltip side="bottom" content={isLoading ? 'Stop generation' : 'Send message'}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isLoading) {
+                        onStop();
+                      } else if (hasContent) {
+                        handleSubmit();
+                      }
+                    }}
+                    disabled={isLoading ? false : !canSubmit}
+                    aria-label={isLoading ? 'Stop generating' : 'Send message'}
+                    className={cn(
+                      'h-7 w-7 rounded-md flex items-center justify-center transition-colors select-none',
+                      isLoading
+                        ? 'bg-destructive/15 text-destructive border border-destructive/40 hover:bg-destructive/25 cursor-pointer'
+                        : canSubmit
+                          ? 'bg-primary hover:opacity-90 text-primary-foreground cursor-pointer'
+                          : 'bg-muted text-muted-foreground/50 cursor-not-allowed'
+                    )}
+                  >
+                    {isLoading ? (
+                      <Square className="h-3 w-3 fill-current text-destructive" />
+                    ) : (
+                      <ArrowUp className="h-4 w-4 stroke-[2.2]" />
+                    )}
+                  </button>
+                </Tooltip>
               </div>
             </div>
           </div>
-        </motion.form>
-      </div>
+        </div>
 
-      {/* Voice Activity Detection Overlay */}
-      <VoiceOverlay
-        isOpen={isVoiceActive && voiceEngine === 'vad'}
-        onClose={() => {
-          setIsVoiceActive(false);
-          if (vadRef.current) {
-            vadRef.current.pause();
-            vadRef.current = null;
-          }
-        }}
-        status={voiceStatus}
-        errorMessage={voiceError}
-        transcript={voiceTranscript}
-      />
-    </div>
-  );
-};
+        {/* Full Image Preview Modal */}
+        <ImageViewDialog
+          imageUrl={selectedImageModal}
+          onClose={() => setSelectedImageModal(null)}
+        />
+      </div>
+    );
+  }
+);
+
+ChatPromptInput.displayName = 'ChatPromptInput';

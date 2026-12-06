@@ -17,6 +17,7 @@ export default defineConfig({
       '**/e2e/**',
       '**/*.spec.ts',
       '**/.worktrees/**',
+      '**/references/**',
     ],
     coverage: {
       provider: 'v8',

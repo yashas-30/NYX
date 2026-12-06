@@ -124,19 +124,19 @@ function CleanQuantSelector({
           alignItems: 'center',
           gap: 10,
           padding: '12px 14px',
-          background: '#1c1c1f',
-          border: isOpen ? '1px solid #3b82f6' : '1px solid #2e2e32',
+          background: 'var(--card)',
+          border: isOpen ? '1px solid var(--border-strong)' : '1px solid var(--border)',
           borderRadius: 8,
           cursor: 'pointer',
           textAlign: 'left',
-          transition: 'all 0.15s ease',
+          transition: 'border-color 0.15s ease',
           outline: 'none',
         }}
         onMouseEnter={(e) => {
-          if (!isOpen) (e.currentTarget as HTMLButtonElement).style.borderColor = '#444448';
+          if (!isOpen) (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-strong)';
         }}
         onMouseLeave={(e) => {
-          if (!isOpen) (e.currentTarget as HTMLButtonElement).style.borderColor = '#2e2e32';
+          if (!isOpen) (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border)';
         }}
       >
         <span
@@ -216,62 +216,62 @@ function CleanQuantSelector({
         {isRecommended ? (
           <span
             style={{
-              fontSize: 10,
-              fontWeight: 700,
+              fontSize: 11,
+              fontWeight: 600,
               padding: '2px 8px',
               borderRadius: 4,
-              background: 'rgba(34, 197, 94, 0.15)',
-              border: '1px solid rgba(34, 197, 94, 0.35)',
-              color: '#4ade80',
-              flexShrink: 0,
-            }}
-          >
-            ★ Recommended
-          </span>
-        ) : hwMatch.tier === 'full_gpu' ? (
-          <span
-            style={{
-              fontSize: 10,
-              fontWeight: 700,
-              padding: '2px 8px',
-              borderRadius: 4,
-              background: 'rgba(16, 185, 129, 0.15)',
-              border: '1px solid rgba(16, 185, 129, 0.35)',
+              background: 'rgba(16, 185, 129, 0.12)',
+              border: '1px solid rgba(16, 185, 129, 0.3)',
               color: '#34d399',
               flexShrink: 0,
             }}
           >
-            ⚡ Fits in device
+            Recommended
+          </span>
+        ) : hwMatch.tier === 'full_gpu' ? (
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              padding: '2px 8px',
+              borderRadius: 4,
+              background: 'rgba(16, 185, 129, 0.12)',
+              border: '1px solid rgba(16, 185, 129, 0.3)',
+              color: '#34d399',
+              flexShrink: 0,
+            }}
+          >
+            Fits GPU
           </span>
         ) : hwMatch.tier === 'partial_gpu' ? (
           <span
             style={{
-              fontSize: 10,
-              fontWeight: 700,
+              fontSize: 11,
+              fontWeight: 600,
               padding: '2px 8px',
               borderRadius: 4,
-              background: 'rgba(59, 130, 246, 0.15)',
-              border: '1px solid rgba(59, 130, 246, 0.35)',
-              color: '#60a5fa',
+              background: 'rgba(255, 255, 255, 0.06)',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              color: '#d4d4d8',
               flexShrink: 0,
             }}
           >
-            ⚡ Shared GPU Memory
+            Partial offload
           </span>
         ) : (
           <span
             style={{
-              fontSize: 10,
-              fontWeight: 700,
+              fontSize: 11,
+              fontWeight: 600,
               padding: '2px 8px',
               borderRadius: 4,
-              background: 'rgba(239, 68, 68, 0.15)',
-              border: '1px solid rgba(239, 68, 68, 0.35)',
+              background: 'rgba(239, 68, 68, 0.12)',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
               color: '#f87171',
               flexShrink: 0,
             }}
           >
-            ⚠️ Will not fit
+            Too large
           </span>
         )}
 
@@ -288,8 +288,8 @@ function CleanQuantSelector({
             top: 'calc(100% + 4px)',
             left: 0,
             right: 0,
-            background: '#171719',
-            border: '1px solid #2e2e32',
+            background: 'var(--popover)',
+            border: '1px solid var(--border-strong)',
             borderRadius: 8,
             boxShadow: '0 12px 36px rgba(0,0,0,0.65)',
             zIndex: 50,
@@ -301,12 +301,12 @@ function CleanQuantSelector({
           <div
             style={{
               padding: '4px 8px 8px',
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 700,
-              color: '#71717a',
+              color: 'var(--muted-foreground)',
               textTransform: 'uppercase',
               letterSpacing: '0.05em',
-              borderBottom: '1px solid #222225',
+              borderBottom: '1px solid var(--border)',
               marginBottom: 4,
             }}
           >
@@ -428,60 +428,60 @@ function CleanQuantSelector({
                 {isBestOpt ? (
                   <span
                     style={{
-                      fontSize: 9,
-                      fontWeight: 700,
+                      fontSize: 11,
+                      fontWeight: 600,
                       padding: '2px 7px',
                       borderRadius: 4,
-                      background: 'rgba(34, 197, 94, 0.2)',
-                      color: '#4ade80',
-                      border: '1px solid rgba(34, 197, 94, 0.35)',
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      color: '#34d399',
+                      border: '1px solid rgba(16, 185, 129, 0.3)',
                       flexShrink: 0,
                     }}
                   >
-                    ★ Recommended
+                    Recommended
                   </span>
                 ) : match.tier === 'full_gpu' ? (
                   <span
                     style={{
-                      fontSize: 9,
-                      fontWeight: 700,
+                      fontSize: 11,
+                      fontWeight: 600,
                       padding: '2px 7px',
                       borderRadius: 4,
-                      background: 'rgba(16, 185, 129, 0.15)',
+                      background: 'rgba(16, 185, 129, 0.12)',
                       color: '#34d399',
                       flexShrink: 0,
                     }}
                   >
-                    ⚡ Fits in device
+                    Fits GPU
                   </span>
                 ) : match.tier === 'partial_gpu' ? (
                   <span
                     style={{
-                      fontSize: 9,
-                      fontWeight: 600,
+                      fontSize: 11,
+                      fontWeight: 500,
                       padding: '2px 7px',
                       borderRadius: 4,
-                      background: 'rgba(59, 130, 246, 0.15)',
-                      color: '#60a5fa',
+                      background: 'rgba(255, 255, 255, 0.06)',
+                      color: '#d4d4d8',
                       flexShrink: 0,
                     }}
                   >
-                    ⚡ Shared GPU Memory
+                    Partial offload
                   </span>
                 ) : (
                   <span
                     style={{
-                      fontSize: 9,
-                      fontWeight: 700,
+                      fontSize: 11,
+                      fontWeight: 600,
                       padding: '2px 7px',
                       borderRadius: 4,
-                      background: 'rgba(239, 68, 68, 0.15)',
+                      background: 'rgba(239, 68, 68, 0.12)',
                       color: '#f87171',
-                      border: '1px solid rgba(239, 68, 68, 0.3)',
+                      border: '1px solid rgba(239, 68, 68, 0.25)',
                       flexShrink: 0,
                     }}
                   >
-                    ⚠️ Will not fit
+                    Too large
                   </span>
                 )}
               </div>

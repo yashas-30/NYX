@@ -56,7 +56,12 @@ impl Default for AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 
 pub fn run() {
-    tracing_subscriber::fmt::init();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,nyx=info")),
+        )
+        .init();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -71,6 +76,7 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
             }
@@ -90,6 +96,7 @@ pub fn run() {
 
             // Set up Llama sidecar manager (now from local_orchestrator)
             let llama_manager = std::sync::Arc::new(llm::local_orchestrator::LlamaManager::new());
+            llama_manager.set_app_handle(app_handle.clone());
             app_handle.manage(llama_manager);
 
             let hf_state = std::sync::Arc::new(llm::local_orchestrator::HfDownloaderState::new());
@@ -116,7 +123,6 @@ pub fn run() {
             // Configure main window and tray safely on the main thread
             setup_app(&app_handle);
 
-            // ── Spawn background workers asynchronously (detached from UI thread) ─
             let handle = app_handle.clone();
             tauri::async_runtime::spawn(async move {
                 // Auto-check and update local binaries on app startup / restart
@@ -144,16 +150,23 @@ pub fn run() {
             app_get_version, app_open_external,
             mcp_start_server, mcp_send_request, mcp_call_tool, mcp_stop_server, mcp_list_servers,
             llm::providers::llm_stream_request,
+            llm::providers::llm_oneshot_request,
             llm::local_inference::llm_local_stream_request,
+            commands::document::parse_document_to_markdown,
+            commands::document::parse_document_from_bytes,
+            commands::document::chunk_and_embed_document,
+            commands::document::chunk_and_embed_document_bytes,
             commands::system::cleanup_session_state,
             commands::system::set_search_settings,
             pty_spawn, pty_write, pty_resize, pty_close,
             opencode_check_status, opencode_spawn_session, opencode_sync_skills,
+            opencode_check_update, opencode_perform_update,
             fs_watch_start, fs_watch_stop, fs_parse_and_chunk_file,
             commands::fs::fs_read_file, commands::fs::fs_write_file, commands::fs::fs_list_dir,
             commands::db::db_get_chat_conversations,
             commands::db::db_get_chat_messages,
             commands::db::db_get_all_chat_sessions,
+            commands::db::db_get_shared_conversation,
             commands::db::db_get_db_sessions,
             commands::db::db_get_db_messages,
             commands::db::db_get_swarm_context,
@@ -171,7 +184,11 @@ pub fn run() {
             commands::db::db_clear_memories,
             commands::db::db_prune_memories,
             commands::db::db_search_memories,
+            commands::db::db_upsert_entity,
+            commands::db::db_get_entities,
             commands::db::db_search_chat_history,
+            commands::db::db_clear_all_chat_history,
+            commands::db::db_clear_all_cache,
             db_get_local_models,
             db_upsert_local_model,
             db_update_model_preset,
@@ -237,13 +254,21 @@ pub fn run() {
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let app_handle = window.app_handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Some(window) = app_handle.get_webview_window("main") {
-                        let _ = window.hide();
-                    }
-                });
-                api.prevent_close();
+                #[cfg(not(debug_assertions))]
+                {
+                    let app_handle = window.app_handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(window) = app_handle.get_webview_window("main") {
+                            let _ = window.hide();
+                        }
+                    });
+                    api.prevent_close();
+                }
+                #[cfg(debug_assertions)]
+                {
+                    let _ = window;
+                    let _ = api;
+                }
             }
         })
         .run(tauri::generate_context!())
@@ -254,27 +279,36 @@ fn setup_app(handle: &tauri::AppHandle) {
     tracing::info!("🚀 NYX Tauri boot sequence starting...");
 
     let window = create_main_window(handle);
-
-    // Maximize the window by default to fill the display as requested, 
-    // without pushing the native OS titlebar off-screen.
-    let _ = window.maximize();
+    tracing::info!("Main window handle resolved (visible: {:?})", window.is_visible());
 
     if let Err(e) = tray::create_tray(handle, &window) {
         tracing::warn!("Failed to create tray icon: {}", e);
+    } else {
+        tracing::info!("Tray icon initialized successfully.");
     }
 
-    let _ = window.show();
-    let _ = window.set_focus();
+    // Ensure the window is unminimized, visible, and focused in foreground on active desktop
+    let _ = window.unminimize();
+    if let Err(e) = window.show() {
+        tracing::error!("Failed to show window: {}", e);
+    } else {
+        tracing::info!("Main window.show() succeeded.");
+    }
 
-    // Remove the default Windows menu bar (File, Edit, View, Window, Help)
-    #[cfg(target_os = "windows")]
-    let _ = window.remove_menu();
+    if let Err(e) = window.set_focus() {
+        tracing::warn!("Failed to set focus on window: {}", e);
+    } else {
+        tracing::info!("Main window.set_focus() succeeded.");
+    }
+
+    // Maximize the window by default to fill the display
+    let _ = window.maximize();
 
     // Explicitly enforce resizable state after the window is fully shown.
     let _ = window.set_resizable(true);
     let _ = window.set_maximizable(true);
 
-    tracing::info!("✅ NYX Tauri fully initialized");
+    tracing::info!("✅ NYX Tauri fully initialized (window visible: {:?})", window.is_visible());
 }
 
 fn create_main_window(handle: &tauri::AppHandle) -> tauri::WebviewWindow {
@@ -299,7 +333,7 @@ fn create_main_window(handle: &tauri::AppHandle) -> tauri::WebviewWindow {
         .decorations(true)
         .shadow(true)
         .transparent(false)
-        .visible(false)
+        .visible(true)
         .build()
         .expect("Failed to create window")
 }

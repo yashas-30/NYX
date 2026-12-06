@@ -8,8 +8,8 @@
   "type": "module",
   "packageManager": "pnpm@11.5.1",
   "scripts": {
-    "dev": "node scripts/pre-dev.cjs && cross-env NODE_OPTIONS=--max-old-space-size=2048 turbo run dev",
-    "dev:desktop": "node scripts/pre-dev.cjs && cross-env NODE_OPTIONS=--max-old-space-size=2048 tauri dev",
+    "dev": "node scripts/dev-desktop.cjs",
+    "dev:desktop": "node scripts/dev-desktop.cjs",
     "dev:web": "node scripts/pre-dev.cjs && cross-env NODE_OPTIONS=--max-old-space-size=2048 pnpm --filter @nyx/web dev",
     "build": "turbo run build",
     "build:web": "pnpm --filter @nyx/web build",
@@ -22,7 +22,8 @@
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:e2e": "playwright test --config apps/web/playwright.config.ts",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage",
+    "slidev": "pnpm --filter @nyx/web exec slidev"
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.0",
@@ -34,6 +35,7 @@
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/supertest": "^7.2.0",
+    "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^6.0.2",
     "@vitest/ui": "^4.1.8",
     "concurrently": "^10.0.3",
@@ -49,6 +51,7 @@
     "turbo": "^2.9.18",
     "typescript": "~6.0.3",
     "vitest": "^4.1.8",
-    "wait-on": "^9.0.10"
+    "wait-on": "^9.0.10",
+    "ws": "^8.21.3"
   }
 }

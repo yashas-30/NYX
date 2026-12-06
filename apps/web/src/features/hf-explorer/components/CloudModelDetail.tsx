@@ -15,7 +15,7 @@ import {
 import type { ModelOption } from '../../../types';
 import { ProviderIcon, getProviderLabel } from '../../../shared/components/ui/ProviderIcon';
 import { useNyxStore } from '../../../stores/useNyxStore';
-import { toast } from 'sonner';
+import { toast } from '@src/shared/components/ui/sonner';
 
 interface CloudModelDetailProps {
   model: ModelOption;
@@ -49,12 +49,12 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#000000] overflow-y-auto custom-scrollbar text-[#e2e8f0]">
+    <div className="flex flex-col h-full bg-background overflow-y-auto custom-scrollbar text-foreground">
       {/* ── Header ────────────────────────────────────────────────────── */}
-      <div className="p-6 border-b border-white/10 flex flex-col gap-5 bg-[#09090b]">
+      <div className="p-6 border-b border-border flex flex-col gap-5 bg-card">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-primary shadow-inner">
+            <div className="w-12 h-12 rounded-xl bg-muted border border-border flex items-center justify-center text-primary shadow-inner">
               <ProviderIcon provider={model.provider} size={24} />
             </div>
             <div>
@@ -63,12 +63,12 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
                   {model.name}
                 </h1>
                 {isActiveModel ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     Active Chat Model
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/5 border border-white/10 text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-muted border border-border text-muted-foreground">
                     Cloud Frontier
                   </span>
                 )}
@@ -142,7 +142,7 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
       <div className="p-6 flex flex-col gap-6">
         {/* Description */}
         {model.description && (
-          <div className="p-5 rounded-xl bg-[#09090b] border border-white/10 flex flex-col gap-2">
+          <div className="p-5 rounded-xl bg-card border border-border flex flex-col gap-2">
             <span className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">
               Overview
             </span>
@@ -151,13 +151,13 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
         )}
 
         {/* API Key Status Banner */}
-        <div className="p-4 rounded-xl bg-[#09090b] border border-white/10 flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-card border border-border flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div
               className={`w-9 h-9 rounded-lg flex items-center justify-center ${
                 hasKey
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
               }`}
             >
               <Key size={18} weight="duotone" />
@@ -177,7 +177,7 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
           <button
             type="button"
             onClick={() => setActiveMode('settings')}
-            className="px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold bg-white/5 border border-white/10 hover:bg-white/10 text-foreground transition-all cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold bg-muted border border-border hover:bg-muted/80 text-foreground transition-all cursor-pointer"
           >
             Manage Keys
           </button>
@@ -185,11 +185,11 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
 
         {/* Specifications Grid */}
         {model.specs && (
-          <div className="p-5 rounded-xl bg-[#09090b] border border-white/10 flex flex-col gap-3">
+          <div className="p-5 rounded-xl bg-card border border-border flex flex-col gap-3">
             <span className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">
               Model Specifications
             </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/5 text-[11px] font-mono">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border text-[11px] font-mono">
               <div>
                 <div className="text-muted-foreground/60 text-[10px]">Context Window</div>
                 <div className="text-foreground font-bold">{model.specs.contextWindow}</div>
@@ -198,24 +198,28 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
                 <div className="text-muted-foreground/60 text-[10px]">Max Output Length</div>
                 <div className="text-foreground font-bold">{model.specs.maxOutput}</div>
               </div>
-              <div>
-                <div className="text-muted-foreground/60 text-[10px]">Modality</div>
-                <div className="text-foreground font-bold">{model.specs.modality}</div>
-              </div>
+              {model.specs.inputPricing && (
+                <div>
+                  <div className="text-muted-foreground/60 text-[10px]">Pricing (In / Out)</div>
+                  <div className="text-foreground font-bold">
+                    {model.specs.inputPricing} / {model.specs.outputPricing || 'N/A'}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {/* Rate Limits */}
         {model.limits && (
-          <div className="p-5 rounded-xl bg-[#09090b] border border-white/10 flex flex-col gap-3">
+          <div className="p-5 rounded-xl bg-card border border-border flex flex-col gap-3">
             <div className="flex items-center gap-1.5">
-              <Lightning size={14} className="text-amber-400" weight="fill" />
+              <Lightning size={14} className="text-amber-600 dark:text-amber-400" weight="fill" />
               <span className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">
                 Provider Rate Limits
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/5 text-[11px] font-mono">
+            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-border text-[11px] font-mono">
               {typeof model.limits.rpm === 'number' && (
                 <div>
                   <div className="text-muted-foreground/60 text-[10px]">RPM (Req / Min)</div>
@@ -244,11 +248,11 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
 
         {/* Key Features */}
         {model.features && model.features.length > 0 && (
-          <div className="p-5 rounded-xl bg-[#09090b] border border-white/10 flex flex-col gap-3">
+          <div className="p-5 rounded-xl bg-card border border-border flex flex-col gap-3">
             <span className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">
               Capabilities & Architecture
             </span>
-            <ul className="space-y-1.5 pt-2 border-t border-white/5">
+            <ul className="space-y-1.5 pt-2 border-t border-border">
               {model.features.map((feat, i) => (
                 <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
                   <ShieldCheck size={14} className="text-primary mt-0.5 shrink-0" weight="bold" />
@@ -263,14 +267,14 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
         {(model.pros || model.cons) && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {model.pros && model.pros.length > 0 && (
-              <div className="p-5 rounded-xl bg-[#09090b] border border-white/10 flex flex-col gap-2">
-                <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider font-mono">
+              <div className="p-5 rounded-xl bg-card border border-border flex flex-col gap-2">
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider font-mono">
                   Strengths
                 </span>
-                <ul className="space-y-1.5 pt-2 border-t border-white/5">
+                <ul className="space-y-1.5 pt-2 border-t border-border">
                   {model.pros.map((pro, i) => (
                     <li key={i} className="text-xs text-muted-foreground flex items-start gap-2">
-                      <span className="text-emerald-400 font-bold">•</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">•</span>
                       <span>{pro}</span>
                     </li>
                   ))}
@@ -279,14 +283,14 @@ export const CloudModelDetail: React.FC<CloudModelDetailProps> = ({ model }) => 
             )}
 
             {model.cons && model.cons.length > 0 && (
-              <div className="p-5 rounded-xl bg-[#09090b] border border-white/10 flex flex-col gap-2">
-                <span className="text-xs font-bold text-amber-400 uppercase tracking-wider font-mono">
+              <div className="p-5 rounded-xl bg-card border border-border flex flex-col gap-2">
+                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider font-mono">
                   Considerations
                 </span>
-                <ul className="space-y-1.5 pt-2 border-t border-white/5">
+                <ul className="space-y-1.5 pt-2 border-t border-border">
                   {model.cons.map((con, i) => (
                     <li key={i} className="text-xs text-muted-foreground flex items-start gap-2">
-                      <span className="text-amber-400 font-bold">•</span>
+                      <span className="text-amber-600 dark:text-amber-400 font-bold">•</span>
                       <span>{con}</span>
                     </li>
                   ))}

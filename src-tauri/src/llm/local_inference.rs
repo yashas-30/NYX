@@ -120,21 +120,29 @@ fn count_tokens(text: &str, model_id: &str) -> usize {
     }
 }
 
-// ── Content Extraction ────────────────────────────────────────────────────
+// ── Content Extraction & Message Token Estimation ─────────────────────────
 
 fn get_content_string(val: &Value) -> String {
     match val {
         Value::String(s) => s.clone(),
         Value::Array(arr) => {
             arr.iter()
-               .filter_map(|item| {
-                   if let Some(text) = item.get("text").and_then(|v| v.as_str()) {
-                       Some(text.to_string())
-                   } else if let Some(img) = item.get("image_url").and_then(|v| v.get("url").and_then(|u| u.as_str())) {
-                       Some(format!("[Image: {}]", &img[..img.len().min(30)]))
-                   } else {
-                       None
+               .filter_map(|item| match item {
+                   Value::String(s) => Some(s.clone()),
+                   Value::Object(obj) => {
+                       if let Some(text) = obj.get("text").and_then(|v| v.as_str()) {
+                           Some(text.to_string())
+                       } else if let Some(content) = obj.get("content").and_then(|v| v.as_str()) {
+                           Some(content.to_string())
+                       } else if let Some(val_str) = obj.get("value").and_then(|v| v.as_str()) {
+                           Some(val_str.to_string())
+                       } else if let Some(img) = obj.get("image_url").and_then(|v| v.get("url").and_then(|u| u.as_str())) {
+                           Some(format!("[Image: {}]", &img[..img.len().min(30)]))
+                       } else {
+                           Some(item.to_string())
+                       }
                    }
+                   _ => Some(item.to_string()),
                })
                .collect::<Vec<_>>()
                .join("\n")
@@ -143,12 +151,33 @@ fn get_content_string(val: &Value) -> String {
             // Handle structured content objects
             if let Some(text) = obj.get("text").and_then(|v| v.as_str()) {
                 text.to_string()
+            } else if let Some(content) = obj.get("content").and_then(|v| v.as_str()) {
+                content.to_string()
+            } else if let Some(val_str) = obj.get("value").and_then(|v| v.as_str()) {
+                val_str.to_string()
             } else {
                 val.to_string()
             }
         }
         _ => val.to_string(),
     }
+}
+
+pub fn count_message_tokens(msg: &UnifiedMessage, model_id: &str) -> usize {
+    let mut total = 4; // base per-message envelope framing
+    let content_str = get_content_string(&msg.content);
+    total += count_tokens(&content_str, model_id);
+    if let Some(ref tc) = msg.tool_calls {
+        let tc_str = serde_json::to_string(tc).unwrap_or_default();
+        total += count_tokens(&tc_str, model_id);
+    }
+    if let Some(ref id) = msg.tool_call_id {
+        total += count_tokens(id, model_id);
+    }
+    if let Some(ref name) = msg.name {
+        total += count_tokens(name, model_id);
+    }
+    total
 }
 
 /// Surgically truncate text to fit strictly within a token budget while preserving semantic structure.
@@ -220,10 +249,7 @@ fn budget_messages(messages: &[UnifiedMessage], budget_tokens: usize, model_id: 
             if msg_tokens > max_system_budget && max_system_budget > 50 {
                 let pruned = truncate_text_to_token_budget(&content_str, max_system_budget, model_id);
                 total_tokens += count_tokens(&pruned, model_id);
-                budgeted.push(UnifiedMessage {
-                    role: "system".to_string(),
-                    content: json!(pruned),
-                });
+                budgeted.push(UnifiedMessage::system(pruned));
             } else {
                 total_tokens += msg_tokens;
                 budgeted.push(msg.clone());
@@ -236,13 +262,13 @@ fn budget_messages(messages: &[UnifiedMessage], budget_tokens: usize, model_id: 
     for msg in messages.iter().rev() {
         if msg.role == "system" { continue; }
         
-        let content_str = get_content_string(&msg.content);
-        let msg_tokens = count_tokens(&content_str, model_id);
+        let msg_tokens = count_message_tokens(msg, model_id);
         
         if total_tokens + msg_tokens > budget_tokens {
             let remaining_budget = budget_tokens.saturating_sub(total_tokens);
             // If this is the most recent message (temp is empty), truncate it to fit remaining budget!
             if temp.is_empty() && remaining_budget >= 50 {
+                let content_str = get_content_string(&msg.content);
                 let pruned = truncate_text_to_token_budget(&content_str, remaining_budget, model_id);
                 let mut pruned_msg = msg.clone();
                 pruned_msg.content = json!(pruned);
@@ -256,12 +282,35 @@ fn budget_messages(messages: &[UnifiedMessage], budget_tokens: usize, model_id: 
     
     temp.reverse();
     budgeted.extend(temp);
+
+    // Hard safety clamp: ensure total budgeted messages strictly never exceed budget_tokens
+    let total_budgeted: usize = budgeted.iter().map(|m| count_message_tokens(m, model_id)).sum();
+    if total_budgeted > budget_tokens {
+        if let Some(largest_idx) = budgeted.iter().enumerate()
+            .filter(|(_, m)| m.role != "system")
+            .max_by_key(|(_, m)| count_message_tokens(m, model_id))
+            .map(|(i, _)| i) 
+        {
+            let excess = total_budgeted.saturating_sub(budget_tokens) + 64;
+            let current_len = count_message_tokens(&budgeted[largest_idx], model_id);
+            let target = current_len.saturating_sub(excess).max(64);
+            let content_str = get_content_string(&budgeted[largest_idx].content);
+            let pruned = truncate_text_to_token_budget(&content_str, target, model_id);
+            budgeted[largest_idx].content = json!(pruned);
+        }
+    }
+
     budgeted
 }
 
 /// Strip historical images from all turns except the latest user message.
 /// This prevents multi-turn vision bloat while keeping the current image.
 fn strip_historical_images(mut budgeted: Vec<UnifiedMessage>) -> Vec<UnifiedMessage> {
+    let is_img = |item: &Value| -> bool {
+        let t = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        t == "image_url" || t == "image" || item.get("image_url").is_some() || item.get("image").is_some()
+    };
+
     // Find the last user message index
     let last_user_idx = budgeted.iter().rposition(|m| m.role == "user");
     
@@ -274,9 +323,7 @@ fn strip_historical_images(mut budgeted: Vec<UnifiedMessage>) -> Vec<UnifiedMess
     for (i, m) in budgeted.iter_mut().enumerate() {
         if i != last_user_idx {
             if let Some(arr) = m.content.as_array_mut() {
-                arr.retain(|item| {
-                    item.get("type").and_then(|t| t.as_str()) != Some("image_url")
-                });
+                arr.retain(|item| !is_img(item));
             }
         }
     }
@@ -285,11 +332,17 @@ fn strip_historical_images(mut budgeted: Vec<UnifiedMessage>) -> Vec<UnifiedMess
 
 /// Flatten non-image arrays to simple strings for llama-server compatibility.
 fn flatten_arrays(mut budgeted: Vec<UnifiedMessage>) -> Vec<UnifiedMessage> {
+    let is_img = |item: &Value| -> bool {
+        let t = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        t == "image_url" || t == "image" || item.get("image_url").is_some() || item.get("image").is_some()
+    };
+
     for m in budgeted.iter_mut() {
+        if m.role == "assistant" || m.role == "tool" {
+            continue;
+        }
         if let Some(arr) = m.content.as_array() {
-            let has_image = arr.iter().any(|item| {
-                item.get("type").and_then(|t| t.as_str()) == Some("image_url")
-            });
+            let has_image = arr.iter().any(is_img);
             if !has_image {
                 let mut text_parts = Vec::new();
                 for item in arr {
@@ -347,12 +400,13 @@ pub fn build_local_request(req: &UnifiedRequest) -> Result<LocalRequestConfig, R
         || (req.reasoning_enabled.is_none()
             && req.capabilities.as_ref().map(|c| c.reasoning).unwrap_or(false));
 
-    // Only inject reasoning directives if reasoning is explicitly enabled and instructions are already present or requested
     if is_reasoning_active && !system_text.is_empty() && !system_text.contains("<think>") {
         system_text.push_str(&format!(
             "\n\n[REASONING DIRECTIVE]\nYou MUST perform step-by-step reasoning inside <think>...</think> tags before providing your final answer. Allocate approximately {} tokens to your reasoning process.",
             thinking_budget
         ));
+    } else if req.reasoning_enabled == Some(false) && !system_text.is_empty() {
+        system_text.push_str("\n\n[DIRECTIVE]: Answer directly and concisely. Do NOT output <think> tags or internal reasoning.");
     }
 
     let active_server_ctx = crate::llm::local_orchestrator::ACTIVE_SERVER_CTX_SIZE.load(std::sync::atomic::Ordering::Relaxed);
@@ -363,7 +417,7 @@ pub fn build_local_request(req: &UnifiedRequest) -> Result<LocalRequestConfig, R
     } else if let Some(req_ctx) = req.context_window.filter(|&v| v > 0) {
         req_ctx as usize
     } else {
-        32768
+        4096
     };
 
     if context_window < 512 {
@@ -381,11 +435,19 @@ pub fn build_local_request(req: &UnifiedRequest) -> Result<LocalRequestConfig, R
     let max_output_allowed = requested_max.min(context_window.saturating_sub(512)).max(256);
     let response_reserve = max_output_allowed;
 
+    let tools_tokens = if let Some(ref tools) = req.tools {
+        let tools_str = serde_json::to_string(tools).unwrap_or_default();
+        count_tokens(&tools_str, &req.model_id)
+    } else {
+        0
+    };
+
     // Budget calculation with safety margin
     let safety_margin = if context_window <= 4096 { 128 } else if is_reasoning_model { 512 } else { 256 };
     let budget = context_window
         .saturating_sub(response_reserve)
         .saturating_sub(safety_margin)
+        .saturating_sub(tools_tokens)
         .max(512);
 
     // Validate system prompt size: allow full system prompt unless it exceeds available budget headroom
@@ -399,10 +461,7 @@ pub fn build_local_request(req: &UnifiedRequest) -> Result<LocalRequestConfig, R
 
     let mut msgs: Vec<UnifiedMessage> = req.messages.clone();
     if !system_text.is_empty() {
-        msgs.insert(0, UnifiedMessage {
-            role: "system".to_string(),
-            content: json!(system_text),
-        });
+        msgs.insert(0, UnifiedMessage::system(system_text));
     }
 
     if msgs.is_empty() {
@@ -415,8 +474,8 @@ pub fn build_local_request(req: &UnifiedRequest) -> Result<LocalRequestConfig, R
     let sanitized = sanitize_messages_for_api(&budgeted);
 
     let estimated_input_tokens: usize = budgeted.iter()
-        .map(|m| count_tokens(&get_content_string(&m.content), &req.model_id))
-        .sum();
+        .map(|m| count_message_tokens(m, &req.model_id))
+        .sum::<usize>() + tools_tokens;
 
     // Resolve virtual model aliases to the actual GGUF filename for llama-server compatibility.
     let effective_model_id = req.model_id.clone();
@@ -453,11 +512,12 @@ pub fn build_local_request(req: &UnifiedRequest) -> Result<LocalRequestConfig, R
     }
 
     if let Some(ref tools) = req.tools {
-        body["tools"] = tools.clone();
-    }
-
-    if let Some(ref tool_choice) = req.tool_choice {
-        body["tool_choice"] = json!(tool_choice);
+        if !tools.as_array().map_or(false, |a| a.is_empty()) {
+            body["tools"] = tools.clone();
+            if let Some(ref tool_choice) = req.tool_choice {
+                body["tool_choice"] = json!(tool_choice);
+            }
+        }
     }
 
     // max_tokens: ensure headroom so models don't get cut off during generation
@@ -768,185 +828,195 @@ pub async fn execute_local_stream(
     use crate::llm::local_orchestrator::ACTIVE_LOCAL_IMAGE_MODEL;
 
     // ── Port-0 interception: active model is an image gen model ─────────────
-    let active_port = SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
-    if active_port == 0 {
-        let active_image_model: Option<String> = {
-            ACTIVE_LOCAL_IMAGE_MODEL.lock().unwrap().clone()
-        };
-        if let Some(model_path) = active_image_model {
-            // Extract the last user prompt from the request
-            let prompt = req.messages.iter().rev()
-                .find(|m| m.role == "user")
-                .map(|m| match &m.content {
-                    serde_json::Value::String(s) => s.clone(),
-                    serde_json::Value::Array(arr) => arr.iter()
-                        .filter_map(|item| item.get("text").and_then(|t| t.as_str()))
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                    other => other.to_string(),
-                })
-                .unwrap_or_default();
+    let active_image_model: Option<String> = {
+        ACTIVE_LOCAL_IMAGE_MODEL.lock().unwrap().clone()
+    };
+    if let Some(model_path) = active_image_model {
+        // Extract the last user prompt from the request
+        let prompt = req.messages.iter().rev()
+            .find(|m| m.role == "user")
+            .map(|m| match &m.content {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Array(arr) => arr.iter()
+                    .filter_map(|item| item.get("text").and_then(|t| t.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                other => other.to_string(),
+            })
+            .unwrap_or_default();
 
-            let app_clone = app.clone();
-            let prompt_clone = prompt.clone();
-            let model_path_clone = model_path.clone();
+        let app_clone = app.clone();
+        let prompt_clone = prompt.clone();
+        let model_path_clone = model_path.clone();
 
-            info!("[Inference] Port-0 image interception | model={} | prompt={:.80}", model_path, prompt);
+        info!("[Inference] Port-0 image interception | model={} | prompt={:.80}", model_path, prompt);
 
-            let stream = try_stream! {
-                yield StreamChunkPayload::tool_start(
-                    "img_gen_1".to_string(),
-                    "generate_image".to_string(),
-                );
-                yield StreamChunkPayload::tool_args(
-                    format!("{{\"prompt\":\"{}\"}}", prompt_clone.replace('"', "\\\""))
-                );
+        let stream = try_stream! {
+            yield StreamChunkPayload::tool_start(
+                "img_gen_1".to_string(),
+                "generate_image".to_string(),
+            );
+            yield StreamChunkPayload::tool_args(
+                format!("{{\"prompt\":\"{}\"}}", prompt_clone.replace('"', "\\\""))
+            );
 
-                match crate::llm::diffusers::generate_local_image(
-                    app_clone,
-                    prompt_clone.clone(),
-                    Some(model_path_clone),
-                    Some(1024),
-                    Some(1024),
-                ).await {
-                    Ok(res) if res.success => {
-                        yield StreamChunkPayload::tool_complete();
-                        let fwd_path = res.image_path.replace('\\', "/");
-                        let markdown = format!(
-                            "🎨 **Generated Image** for _\"{}\"_:\n\n![Generated Image](file:///{})",
-                            prompt_clone, fwd_path
-                        );
-                        yield StreamChunkPayload::text(markdown);
-                    }
-                    Ok(res) => {
-                        let err_msg = res.error.unwrap_or_else(|| "Image generation returned no output.".to_string());
-                        yield StreamChunkPayload::tool_complete();
-                        Err(format!("Image generation failed: {}", err_msg))?;
-                        unreachable!();
-                    }
-                    Err(e) => {
-                        yield StreamChunkPayload::tool_complete();
-                        Err(format!("Image generation error: {}", e))?;
-                        unreachable!();
-                    }
+            match crate::llm::diffusers::generate_local_image(
+                app_clone,
+                prompt_clone.clone(),
+                Some(model_path_clone),
+                Some(1024),
+                Some(1024),
+            ).await {
+                Ok(res) if res.success => {
+                    yield StreamChunkPayload::tool_complete();
+                    let fwd_path = res.image_path.replace('\\', "/");
+                    let markdown = format!(
+                        "🎨 **Generated Image** for _\"{}\"_:\n\n![Generated Image](file:///{})",
+                        prompt_clone, fwd_path
+                    );
+                    yield StreamChunkPayload::text(markdown);
                 }
+                Ok(res) => {
+                    let err_msg = res.error.unwrap_or_else(|| "Image generation returned no output.".to_string());
+                    yield StreamChunkPayload::tool_complete();
+                    Err(format!("Image generation failed: {}", err_msg))?;
+                    unreachable!();
+                }
+                Err(e) => {
+                    yield StreamChunkPayload::tool_complete();
+                    Err(format!("Image generation error: {}", e))?;
+                    unreachable!();
+                }
+            }
 
-                yield StreamChunkPayload::done();
-            };
+            yield StreamChunkPayload::done();
+        };
 
-            return Ok(Box::pin(stream));
+        return Ok(Box::pin(stream));
+    }
+
+    // ── Target Model Resolution ─────────────
+    let target_model = if !req.model_id.trim().is_empty() && req.model_id != "default" && req.model_id != "local" {
+        req.model_id.clone()
+    } else {
+        // Find any available local GGUF model dynamically
+        let available = crate::llm::local_orchestrator::list_local_models(app.clone()).await.unwrap_or_default();
+        let mut found_id: Option<String> = None;
+        for m in available {
+            if (m.id.ends_with(".gguf") || m.name.ends_with(".gguf") || m.model_type.as_deref() == Some("llm") || m.model_type.as_deref() == Some("multimodal"))
+                && m.status == "completed"
+            {
+                if crate::llm::local_orchestrator::resolve_model_path(app, &m.id).await.is_some() {
+                    found_id = Some(m.id);
+                    break;
+                }
+            }
         }
-
-        // Auto-boot the local model on GPU if port is 0
-        let target_model = if !req.model_id.trim().is_empty() && req.model_id != "default" && req.model_id != "local" {
-            req.model_id.clone()
+        if let Some(id) = found_id {
+            id
         } else {
-            // Find any available local GGUF model dynamically
-            let available = crate::llm::local_orchestrator::list_local_models(app.clone()).await.unwrap_or_default();
-            let mut found_id: Option<String> = None;
-            for m in available {
-                if (m.id.ends_with(".gguf") || m.name.ends_with(".gguf") || m.model_type.as_deref() == Some("llm"))
-                    && m.status == "completed"
-                {
-                    if crate::llm::local_orchestrator::resolve_model_path(app, &m.id).await.is_some() {
-                        found_id = Some(m.id);
-                        break;
-                    }
-                }
-            }
-            if let Some(id) = found_id {
-                id
-            } else {
-                return Err(
-                    "No local GGUF models found to run inference. Please download a model in Settings → Local Models.".to_string()
-                );
-            }
+            return Err(
+                "No local GGUF models found to run inference. Please download a model in Settings → Local Models.".to_string()
+            );
+        }
+    };
+    
+    let (has_image, has_audio) = request_has_attachments(req);
+    let resolved = crate::llm::local_orchestrator::resolve_model_path(app, &target_model).await;
+
+    // Check whether current active server matches target model and attachments
+    let mut server_needs_start = false;
+    let active_port = SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
+
+    if active_port == 0 {
+        server_needs_start = true;
+    } else {
+        let active_path = {
+            let guard = crate::llm::local_orchestrator::ACTIVE_LOCAL_LLM_PATH.lock().unwrap();
+            guard.clone()
         };
-        
-        let (has_image, has_audio) = request_has_attachments(req);
-        let resolved = crate::llm::local_orchestrator::resolve_model_path(app, &target_model).await;
-        if let Some(ref res_path) = resolved {
-            let active_port = SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
-            let active_path = {
-                let guard = crate::llm::local_orchestrator::ACTIVE_LOCAL_LLM_PATH.lock().unwrap();
-                guard.clone()
-            };
-            let active_model = {
-                let guard = crate::llm::local_orchestrator::ACTIVE_LOCAL_LLM_MODEL.lock().unwrap();
-                guard.clone()
-            };
-            let is_same_model = active_path.as_ref() == Some(res_path) 
-                || active_model.as_deref() == Some(&target_model);
-            if active_port == 0 || !is_same_model {
-                info!("[Inference] Auto-starting native GPU engine with model: {}", target_model);
-                if let Some(manager) = app.try_state::<std::sync::Arc<crate::llm::local_orchestrator::LlamaManager>>() {
-                    if let Err(e) = crate::llm::local_orchestrator::start_local_server(
-                        app.clone(),
-                        manager,
-                        target_model.clone(),
-                        req.context_window,
-                        None, // Dynamic capacity-aware NGL offload (including Shared GPU Memory)
-                        None, // Dynamic CPU threads
-                        Some(true), // Flash Attention enabled
-                        None, // Dynamic KV cache quantization (q8_0 or q4_0 based on headroom)
-                        None,
-                        None, // Dynamic batch size
-                        None,
-                        None,
-                        None,
-                        None,
-                        req.reasoning_enabled,
-                        None,
-                        Some(has_image), // load_vision_projector
-                        Some(has_audio), // load_audio_projector
-                        Some(true), // load_draft_model (enable speculative decoding if draft model is present)
-                    ).await {
-                        error!("[Inference] Failed to start local server for {}: {}", target_model, e);
-                        return Err(format!("Failed to auto-start local inference server for {}: {}", target_model, e));
+        let active_model = {
+            let guard = crate::llm::local_orchestrator::ACTIVE_LOCAL_LLM_MODEL.lock().unwrap();
+            guard.clone()
+        };
+        let is_same_model = (resolved.is_some() && active_path.as_ref() == resolved.as_ref()) 
+            || active_model.as_deref() == Some(&target_model)
+            || active_model.as_ref().map(|m| m.to_lowercase()) == Some(target_model.to_lowercase())
+            || (active_path.is_some() && {
+                let p1 = active_path.as_ref().unwrap();
+                let stem1 = p1.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                let stem2 = target_model.to_lowercase();
+                let strip_quant = |s: &str| -> String {
+                    let mut res = s.to_string();
+                    for ext in &[".gguf", "-q4_k_m", "-q8_0", "-q4_0", "-q5_k_m", "-q5_0", "-q6_k", "-q2_k", "-q3_k_m", "-f16", "-f32", "-bf16"] {
+                        if res.ends_with(ext) {
+                            res.truncate(res.len() - ext.len());
+                        }
                     }
-                }
+                    res
+                };
+                let q1 = strip_quant(&stem1);
+                let q2 = strip_quant(&stem2);
+                q1 == q2 || (q1.len() >= 4 && q2.len() >= 4 && (q1.starts_with(&q2) || q2.starts_with(&q1)))
+            });
 
-                // Poll for up to 90 seconds (180 × 500ms) for the server to become ready.
-                let mut waited = 0u32;
-                while waited < 180 {
-                    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                    let p = SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
-                    let curr_path = {
-                        let guard = crate::llm::local_orchestrator::ACTIVE_LOCAL_LLM_PATH.lock().unwrap();
-                        guard.clone()
-                    };
-                    let curr_model = {
-                        let guard = crate::llm::local_orchestrator::ACTIVE_LOCAL_LLM_MODEL.lock().unwrap();
-                        guard.clone()
-                    };
-                    let matches = curr_path.as_ref() == Some(res_path)
-                        || curr_model.as_deref() == Some(&target_model);
-                    if p != 0 && matches {
-                        info!("[Inference] Native Lucifer server ready on port {} after {}ms", p, waited * 500);
-                        break;
-                    }
-                    waited += 1;
-                }
+        if !is_same_model {
+            info!("[Inference] Model switch requested: active={:?}, requested={}. Starting model...", active_model, target_model);
+            server_needs_start = true;
+        } else if has_image || has_audio {
+            let active_cfg = crate::llm::local_orchestrator::ACTIVE_SERVER_CONFIG.lock().unwrap().clone();
+            let has_mm = active_cfg.as_ref().map(|c| c.has_mmproj_loaded).unwrap_or(false);
+            let has_aud = active_cfg.as_ref().map(|c| c.has_audio_loaded).unwrap_or(false);
+            if (has_image && !has_mm) || (has_audio && !has_aud) {
+                info!("[Inference] Attachments present but active server lacks multimodal support. Upgrading server...");
+                server_needs_start = true;
             }
-        }
-
-        // Hot-load multimodal support into active server if attachments are present
-        if has_image || has_audio {
-            if let Some(manager) = app.try_state::<std::sync::Arc<crate::llm::local_orchestrator::LlamaManager>>() {
-                info!("[Inference] Request contains attachment (image={}, audio={}) - ensuring multimodal support loaded", has_image, has_audio);
-                let _ = crate::llm::local_orchestrator::load_multimodal_support(app.clone(), manager, Some(has_audio)).await;
-            }
-        }
-
-        let current_port = SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
-        if current_port == 0 {
-            return Err(format!("Local model '{}' is not loaded or could not be found. Please check Settings → Local Models to start the engine.", target_model));
-        }
-
-        if let Some(manager) = app.try_state::<std::sync::Arc<crate::llm::local_orchestrator::LlamaManager>>() {
-            manager.touch();
         }
     }
+
+    if server_needs_start {
+        info!("[Inference] Launching native GPU engine for model: {}", target_model);
+        if let Some(manager) = app.try_state::<std::sync::Arc<crate::llm::local_orchestrator::LlamaManager>>() {
+            crate::llm::local_orchestrator::start_local_server(
+                app.clone(),
+                manager,
+                target_model.clone(),
+                req.context_window,
+                None, // Dynamic capacity-aware NGL offload (including Shared GPU Memory)
+                None, // Dynamic CPU threads
+                Some(true), // Flash Attention enabled
+                None, // Dynamic KV cache quantization (q8_0 or q4_0 based on headroom)
+                None,
+                None, // Dynamic batch size
+                None,
+                None,
+                None,
+                None,
+                req.reasoning_enabled,
+                None,
+                Some(has_image), // load_vision_projector
+                Some(has_audio), // load_audio_projector
+                Some(true), // load_draft_model (enable speculative decoding if draft model is present)
+            ).await.map_err(|e| {
+                error!("[Inference] Failed to start local server for {}: {}", target_model, e);
+                format!("Failed to auto-start local inference server for {}: {}", target_model, e)
+            })?;
+        }
+    }
+
+    let current_port = SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
+    if current_port == 0 {
+        return Err(format!("Local model '{}' is not loaded or could not be found. Please check Settings → Local Models to start the engine.", target_model));
+    }
+
+    if let Some(manager) = app.try_state::<std::sync::Arc<crate::llm::local_orchestrator::LlamaManager>>() {
+        manager.touch();
+    }
+
+    // Acquire request guard so active inference is tracked by LlamaManager watchdog
+    let _request_guard = app
+        .try_state::<std::sync::Arc<crate::llm::local_orchestrator::LlamaManager>>()
+        .map(|m| m.begin_request());
 
     // Acquire rate limit permit
     let _permit = INFERENCE_SEMAPHORE.acquire().await
@@ -1022,6 +1092,8 @@ pub async fn execute_local_stream(
             retry_req.context_window = Some(detected_ctx);
             let reduced_max = (detected_ctx / 4).clamp(256, 1024);
             retry_req.max_tokens = Some(reduced_max);
+            // Drop heavy tools on recovery retry so the local model answers directly
+            retry_req.tools = None;
 
             let retry_config = build_local_request(&retry_req)
                 .map_err(|e| format!("Auto-context rebuild failed: {}", e))?;
@@ -1054,6 +1126,8 @@ pub async fn execute_local_stream(
     };
 
     let stream = try_stream! {
+        let _request_guard = _request_guard;
+        let _permit = _permit;
         let byte_stream = response.bytes_stream().map_err(|e| {
             std::io::Error::new(std::io::ErrorKind::Other, e)
         });
@@ -1346,7 +1420,7 @@ pub async fn llm_local_stream_request(
                         // Backpressure: check channel capacity before sending
                         // Tauri channels don't expose capacity, so we use a simple counter
                         item_count += 1;
-                        if item_count % 25 == 0 {
+                        if item_count % 5 == 0 {
                             if let Some(mgr) = app.try_state::<std::sync::Arc<crate::llm::local_orchestrator::LlamaManager>>() {
                                 mgr.touch();
                             }
@@ -1377,6 +1451,7 @@ pub async fn llm_local_stream_request(
     app.unlisten(cancel_global_id);
     if let Some(mgr) = app.try_state::<std::sync::Arc<crate::llm::local_orchestrator::LlamaManager>>() {
         mgr.touch();
+        mgr.trim_active_server().await;
     }
     info!("[Inference] Session complete | items={}", item_count);
 
@@ -1417,10 +1492,10 @@ mod tests {
     #[test]
     fn test_budget_messages() {
         let messages = vec![
-            UnifiedMessage { role: "system".to_string(), content: json!("You are helpful.") },
-            UnifiedMessage { role: "user".to_string(), content: json!("Hello") },
-            UnifiedMessage { role: "assistant".to_string(), content: json!("Hi there!") },
-            UnifiedMessage { role: "user".to_string(), content: json!("What's the weather?") },
+            UnifiedMessage::system("You are helpful."),
+            UnifiedMessage::user("Hello"),
+            UnifiedMessage::assistant("Hi there!"),
+            UnifiedMessage::user("What's the weather?"),
         ];
         
         let budgeted = budget_messages(&messages, 100, "test-model");
@@ -1432,21 +1507,15 @@ mod tests {
     #[test]
     fn test_strip_historical_images() {
         let messages = vec![
-            UnifiedMessage { 
-                role: "user".to_string(), 
-                content: json!([
-                    {"type": "text", "text": "Look at this"},
-                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}
-                ])
-            },
-            UnifiedMessage { role: "assistant".to_string(), content: json!("I see it.") },
-            UnifiedMessage { 
-                role: "user".to_string(), 
-                content: json!([
-                    {"type": "text", "text": "And this"},
-                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,def"}}
-                ])
-            },
+            UnifiedMessage::user(json!([
+                {"type": "text", "text": "Look at this"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}
+            ])),
+            UnifiedMessage::assistant("I see it."),
+            UnifiedMessage::user(json!([
+                {"type": "text", "text": "And this"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,def"}}
+            ])),
         ];
         
         let stripped = strip_historical_images(messages);
@@ -1490,6 +1559,7 @@ mod tests {
             tool_choice: None,
             web_search_enabled: false,
             agent_mode: None,
+            grammar: None,
         };
 
         

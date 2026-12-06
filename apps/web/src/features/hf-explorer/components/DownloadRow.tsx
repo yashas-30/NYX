@@ -28,36 +28,36 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
         ? 'bg-emerald-500/80'
         : download.status === 'paused'
           ? 'bg-amber-500/80'
-          : 'bg-white';
+          : 'bg-primary';
 
   return (
-    <div className="flex flex-col gap-1.5 px-4 py-2.5 bg-black border border-white/[0.06] rounded-xl">
+    <div className="flex flex-col gap-1.5 px-4 py-2.5 bg-card border border-border rounded-xl">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-xs font-semibold truncate text-white" title={modelId}>
+          <span className="text-xs font-semibold truncate text-foreground" title={modelId}>
             {displayName}
           </span>
           {isCompanion && (
-            <span className="text-[8px] font-bold text-violet-400 bg-violet-500/10 border border-violet-500/20 px-1.5 py-0.5 rounded shrink-0">
+            <span className="text-[8px] font-bold text-violet-600 dark:text-violet-400 bg-violet-500/10 border border-violet-500/20 px-1.5 py-0.5 rounded shrink-0">
               Companion
             </span>
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[10px] text-[#71717a] tabular-nums flex items-center gap-2">
+          <span className="text-[10px] text-muted-foreground tabular-nums flex items-center gap-2">
             {download.status === 'error' ? (
-              <span className="text-red-400 font-semibold truncate max-w-[200px]" title={download.error}>
+              <span className="text-red-500 font-semibold truncate max-w-[200px]" title={download.error}>
                 {download.error || 'Download error'}
               </span>
             ) : download.status === 'completed' ? (
-              <span className="text-emerald-400 font-semibold">Done</span>
+              <span className="text-emerald-500 font-semibold">Done</span>
             ) : (
               <>
                 <span>
                   {formatSize(download.downloaded)} / {formatSize(download.total)} · {download.progress.toFixed(0)}%
                 </span>
                 {download.status === 'downloading' && (download.speed || download.eta) && (
-                  <span className="text-[#52525b]">
+                  <span className="text-muted-foreground/80">
                     ({download.speed ? formatSpeed(download.speed) : ''}
                     {download.speed && download.eta ? ' · ' : ''}
                     {download.eta ? formatEta(download.eta) : ''})
@@ -70,7 +70,7 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
           {download.status === 'paused' && (
             <button
               onClick={onResume}
-              className="p-1 hover:bg-white/[0.08] rounded-md transition-colors text-emerald-400"
+              className="p-1 hover:bg-muted rounded-md transition-colors text-primary"
               aria-label="Resume download"
               title="Resume download"
             >
@@ -81,7 +81,7 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
           {download.status === 'error' && (
             <button
               onClick={onResume}
-              className="p-1 hover:bg-white/[0.08] rounded-md transition-colors text-emerald-400 flex items-center gap-1 text-[10px] font-bold border border-emerald-500/25 bg-emerald-500/5 px-2 py-0.5"
+              className="p-1 hover:bg-muted rounded-md transition-colors text-emerald-600 dark:text-emerald-400 flex items-center gap-1 text-[10px] font-bold border border-emerald-500/25 bg-emerald-500/5 px-2 py-0.5"
               aria-label="Retry download"
               title="Retry download"
             >
@@ -93,7 +93,7 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
           {download.status === 'downloading' && (
             <button
               onClick={onPause}
-              className="p-1 hover:bg-white/[0.08] rounded-md transition-colors text-amber-400"
+              className="p-1 hover:bg-muted rounded-md transition-colors text-amber-500"
               aria-label="Pause download"
               title="Pause download"
             >
@@ -103,7 +103,7 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
 
           <button
             onClick={onCancel}
-            className="p-1 hover:bg-white/[0.08] rounded-md transition-colors text-[#52525b] hover:text-red-400"
+            className="p-1 hover:bg-muted rounded-md transition-colors text-muted-foreground hover:text-red-500"
             aria-label="Dismiss or cancel download"
             title="Dismiss / Cancel download"
           >
@@ -112,7 +112,7 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
         </div>
       </div>
 
-      <div className="h-1 bg-white/[0.06] rounded-full overflow-hidden">
+      <div className="h-1 bg-muted rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-300 ${progressBarColor}`}
           style={{ width: `${Math.max(download.progress, download.status === 'error' ? 100 : 0)}%` }}

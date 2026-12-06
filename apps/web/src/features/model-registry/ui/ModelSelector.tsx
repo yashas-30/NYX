@@ -15,13 +15,13 @@ import { AVAILABLE_MODELS } from '@shared/config/models';
 import { ModelOption } from '@src/types';
 import { ProviderIcon, getProviderLabel } from '@src/shared/components/ui/ProviderIcon';
 
-import { useNyxStore, DEFAULT_SETTINGS } from '@src/shared/store/useNyxStore';
+import { useNyxStore, DEFAULT_SETTINGS } from '@src/stores/useNyxStore';
 import { ModelStatusBadge } from '@src/features/model-registry/ModelStatusBadge';
-import { useModelStore } from '@src/core/stores/useModelStore';
+import { useModelStore } from '@src/stores/useModelStore';
 import { useAppStore } from '@src/stores/useAppStore';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { toast } from 'sonner';
+import { toast } from '@src/shared/components/ui/sonner';
 import {
   formatContextWindow,
   useLocalServerStatus,
@@ -36,7 +36,7 @@ interface Props {
   searchTerm: string;
   onProviderChange: (p: string) => void;
   onSearchChange: (s: string) => void;
-  onSelect: (modelId: string) => void;
+  onSelect: (modelId: string, provider?: string) => void;
   onClose?: () => void;
   providerStatuses?: Record<string, 'online' | 'offline' | 'no-key'>;
   isCoder?: boolean;
@@ -49,14 +49,12 @@ interface Props {
 }
 
 // Structured provider order for the selector
-const PROVIDER_ORDER = ['gemini', 'openrouter', 'nvidia-nim', 'groq', 'mistral', 'nyx-native'];
+const PROVIDER_ORDER = ['gemini', 'openrouter', 'nvidia-nim', 'nyx-native'];
 
 const DEFAULT_GATEWAY_URLS: Record<string, string> = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta',
   openrouter: 'https://openrouter.ai/api/v1',
   'nvidia-nim': 'https://integrate.api.nvidia.com/v1',
-  groq: 'https://api.groq.com/openai/v1',
-  mistral: 'https://api.mistral.ai/v1',
 };
 
 // Emil Kowalski stagger animations
@@ -228,7 +226,7 @@ export const ModelSelector: React.FC<Props> = ({
 
       await invoke('start_local_server', {
         modelId: id,
-        contextSize: contextSize && contextSize > 0 ? contextSize : 32768,
+        contextSize: contextSize && contextSize > 0 ? contextSize : 0,
         gpuLayers,
         cpuThreads,
         flashAttention,
@@ -239,7 +237,7 @@ export const ModelSelector: React.FC<Props> = ({
         disableKvOffload: disableKvOffload ?? false,
         reasoning: useAppStore.getState().reasoningEnabled,
         loadDraftModel: modelConfigs?.[id]?.enableSpeculative ?? true,
-        loadVisionProjector: true,
+        loadVisionProjector: false,
       });
 
       setLoadedLocalModel(id);
@@ -275,17 +273,30 @@ export const ModelSelector: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    if (!dropdown || !onClose) return;
+    if (!onClose) return;
 
     const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-model-selector-trigger="true"]')) {
+        return;
+      }
+      if (containerRef.current && !containerRef.current.contains(target as Node)) {
+        onClose();
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
         onClose();
       }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [dropdown, onClose]);
 
@@ -307,8 +318,9 @@ export const ModelSelector: React.FC<Props> = ({
       .filter((m) => {
         if (!m || !m.id) return false;
         if (isCompanionSupportFile(m.name) || isCompanionSupportFile(m.id)) return false;
-        if (seenIds.has(m.id)) return false;
-        seenIds.add(m.id);
+        const key = `${m.provider || 'unknown'}:${m.id}`;
+        if (seenIds.has(key)) return false;
+        seenIds.add(key);
         return true;
       })
       .map((m) => {
@@ -358,12 +370,11 @@ export const ModelSelector: React.FC<Props> = ({
       gemini: [],
       openrouter: [],
       'nvidia-nim': [],
-      groq: [],
-      mistral: [],
       'nyx-native': [],
     };
     mergedModels.forEach((model) => {
-      const p = model.provider || 'unknown';
+      let p = model.provider || 'unknown';
+      if (p === 'nvidia') p = 'nvidia-nim';
       if (!groups[p]) groups[p] = [];
       groups[p].push(model);
     });
@@ -409,8 +420,8 @@ export const ModelSelector: React.FC<Props> = ({
 
   const dropdownClassName =
     alignDropdown === 'bottom'
-      ? 'absolute top-full left-0 mt-3.5 z-[500] w-[95vw] sm:w-[520px] max-w-[520px]'
-      : 'absolute bottom-full left-0 mb-3.5 z-[500] w-[95vw] sm:w-[520px] max-w-[520px]';
+      ? 'fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:top-full sm:left-0 sm:mt-3.5 z-[500] w-auto sm:w-[560px] max-w-[calc(100vw-1.5rem)] sm:max-w-[560px]'
+      : 'fixed inset-x-3 bottom-24 sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-3.5 z-[500] w-auto sm:w-[560px] max-w-[calc(100vw-1.5rem)] sm:max-w-[560px]';
 
   const transformOrigin = dropdown
     ? alignDropdown === 'bottom'
@@ -459,58 +470,60 @@ export const ModelSelector: React.FC<Props> = ({
         }}
         style={{ transformOrigin }}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[520px] bg-popover border border-border rounded-md shadow-[0_8px_32px_rgba(0,0,0,0.04)] overflow-hidden flex flex-col max-h-[60vh] cursor-default"
+        className="relative w-full max-w-[600px] bg-popover border border-border-strong rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[68vh] cursor-default"
       >
         {/* Top Edge Highlight */}
-        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-foreground/5 to-transparent" />
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-foreground/10 to-transparent" />
 
         {/* Header Bar: Selected Model & Filter */}
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-border bg-muted/20 shrink-0">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border bg-card/80 shrink-0">
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <span className="text-[7.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground shrink-0">
+            <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-muted-foreground shrink-0">
               Selected:
             </span>
             <span
-              className="text-[11px] font-semibold text-foreground truncate"
+              className="text-xs font-semibold text-foreground truncate"
               title={selectedModelName}
             >
               {selectedModelName}
             </span>
             {selectedModel?.provider && (
-              <span className="text-[7.5px] font-mono text-muted-foreground/80 shrink-0 px-1 py-0.5 bg-muted/60 rounded border border-border/40">
+              <span className="text-[11px] font-mono text-muted-foreground shrink-0 px-1.5 py-0.5 bg-muted rounded border border-border">
                 {getProviderLabel(selectedModel.provider)}
               </span>
             )}
           </div>
 
           {/* Search Input */}
-          <div className="relative flex items-center w-36 sm:w-44 shrink-0">
-            <Search className="absolute left-2 w-3 h-3 text-muted-foreground pointer-events-none" />
+          <div className="relative flex items-center w-40 sm:w-48 shrink-0">
+            <Search className="absolute left-2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Filter models..."
-              className="w-full h-6 pl-6 pr-5 bg-background border border-border rounded text-[10px] text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50 transition-colors"
+              aria-label="Filter models"
+              className="w-full h-7 pl-7 pr-6 bg-input border border-border rounded-md text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-border-strong transition-colors"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="absolute right-1.5 text-muted-foreground hover:text-foreground"
+                aria-label="Clear model filter"
+                className="absolute right-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <X size={10} />
+                <X size={12} />
               </button>
             )}
           </div>
         </div>
 
         {/* Main Content Split Area */}
-        <div className="flex flex-1 min-h-0 gap-1.5 p-1.5 overflow-hidden">
+        <div className="flex flex-col sm:flex-row flex-1 min-h-0 gap-2 p-2 overflow-hidden">
           {/* Left Box: Providers (Gateways) */}
           {!hideGateways && (
-            <div className="w-[clamp(100px,25%,120px)] shrink-0 bg-muted/30 border border-border rounded-md flex flex-col p-1 space-y-0.5 overflow-y-auto custom-scrollbar">
-              <span className="px-1 py-0.5 text-[6.5px] font-black uppercase tracking-[0.2em] text-muted-foreground">
+            <div className="w-full sm:w-[144px] shrink-0 bg-card/60 border border-border rounded-lg flex flex-row sm:flex-col flex-wrap sm:flex-nowrap items-center sm:items-stretch p-1.5 gap-1 sm:gap-0 sm:space-y-1 overflow-x-auto sm:overflow-x-hidden sm:overflow-y-auto custom-scrollbar">
+              <span className="hidden sm:block px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Gateways
               </span>
               {sortedProviders.map((provider) => {
@@ -523,25 +536,22 @@ export const ModelSelector: React.FC<Props> = ({
                   }
                 }
 
-                // If still not online, check if a valid API key exists for this provider
+                // If still not online, check if a valid API key exists for this provider in store or vault
                 if (!status || status === 'offline' || status === 'no-key') {
-                  if (typeof window !== 'undefined') {
-                    try {
-                      const raw = localStorage.getItem('nyx_api_keys');
-                      const parsed = raw ? JSON.parse(raw) : {};
-                      const keyVal =
-                        provider === 'gemini'
-                          ? parsed['gemini'] || parsed['google']
-                          : provider === 'nvidia-nim'
-                            ? parsed['nvidia-nim'] || parsed['nvidia']
-                            : provider === 'nvidia'
-                              ? parsed['nvidia'] || parsed['nvidia-nim']
-                              : parsed[provider];
-                      if (keyVal && typeof keyVal === 'string' && keyVal.trim().length > 0) {
-                        status = 'online';
-                      }
-                    } catch {}
-                  }
+                  try {
+                    const storeKeys = useNyxStore.getState().apiKeys || {};
+                    const keyVal =
+                      provider === 'gemini'
+                        ? storeKeys['gemini'] || storeKeys['google']
+                        : provider === 'nvidia-nim'
+                          ? storeKeys['nvidia-nim'] || storeKeys['nvidia']
+                          : provider === 'nvidia'
+                            ? storeKeys['nvidia'] || storeKeys['nvidia-nim']
+                            : storeKeys[provider];
+                    if (keyVal && typeof keyVal === 'string' && keyVal.trim().length > 0) {
+                      status = 'online';
+                    }
+                  } catch {}
                 }
 
                 const isActive = selectedProvider === provider;
@@ -556,30 +566,28 @@ export const ModelSelector: React.FC<Props> = ({
                       onSearchChange('');
                     }}
                     className={`
-                    w-full flex items-center justify-between px-1.5 py-1 rounded-md transition-all duration-300 group cursor-pointer border
+                    w-auto sm:w-full shrink-0 flex items-center justify-between gap-1.5 px-2.5 sm:px-2 py-1 sm:py-1.5 rounded-md transition-colors group cursor-pointer border
                     ${
                       isActive
-                        ? status === 'no-key'
-                          ? 'bg-muted border-border text-muted-foreground font-bold'
-                          : 'bg-primary/5 border-primary/10 text-primary font-bold'
+                        ? 'bg-muted border-border-strong text-foreground font-semibold'
                         : 'hover:bg-muted/50 border-transparent text-muted-foreground hover:text-foreground'
                     }
                   `}
                   >
-                    <span className="flex-1 text-left text-[8.2px] font-bold truncate leading-none">
+                    <span className="sm:flex-1 text-left text-xs font-medium truncate">
                       {getProviderLabel(provider)}
                     </span>
 
-                    {/* Status Indicator Glow Dot */}
+                    {/* Status Indicator Dot */}
                     {providerStatuses && (
-                      <div className="relative flex items-center shrink-0 ml-1">
+                      <div className="relative flex items-center shrink-0 ml-1.5">
                         <div
-                          className={`w-1.5 h-1.5 rounded-full ${
+                          className={`w-2 h-2 rounded-full ${
                             status === 'online'
-                              ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse'
+                              ? 'bg-emerald-400'
                               : status === 'no-key'
-                                ? 'bg-zinc-700'
-                                : 'bg-zinc-800'
+                                ? 'bg-zinc-600'
+                                : 'bg-zinc-700'
                           }`}
                         />
                       </div>
@@ -591,13 +599,13 @@ export const ModelSelector: React.FC<Props> = ({
           )}
 
           {/* Right Box: Models Grid */}
-          <div className="flex-1 bg-muted/10 border border-border rounded-md overflow-hidden flex flex-col">
+          <div className="flex-1 bg-card/40 border border-border rounded-lg overflow-hidden flex flex-col">
             {/* Context Sub-header */}
-            <div className="p-1.5 px-2 border-b border-border flex items-center justify-between bg-muted/20">
-              <span className="text-[10px] font-semibold text-muted-foreground capitalize shrink-0">
+            <div className="p-2 px-2.5 border-b border-border flex items-center justify-between bg-card/80">
+              <span className="text-xs font-semibold text-foreground capitalize shrink-0">
                 {getProviderLabel(selectedProvider)}
               </span>
-              <div className="px-1.5 py-0.5 rounded-md bg-muted border border-border text-[7px] font-mono font-black text-foreground">
+              <div className="px-2 py-0.5 rounded bg-muted border border-border text-[11px] font-mono font-semibold text-foreground">
                 {filteredModels.length.toString().padStart(2, '0')}
               </div>
             </div>
@@ -616,10 +624,10 @@ export const ModelSelector: React.FC<Props> = ({
             >
               {filteredModels.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-muted-foreground text-center space-y-2 py-6">
-                  <div className="w-8 h-8 rounded-md bg-muted/30 flex items-center justify-center border border-dashed border-border">
-                    <Bot className="w-4 h-4 opacity-25" />
+                  <div className="w-8 h-8 rounded-md bg-muted/40 flex items-center justify-center border border-dashed border-border">
+                    <Bot className="w-4 h-4 opacity-40" />
                   </div>
-                  <p className="text-[8px] font-black uppercase tracking-widest opacity-35">
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                     None found
                   </p>
                 </div>
@@ -656,7 +664,7 @@ export const ModelSelector: React.FC<Props> = ({
                         <motion.div
                           variants={listItemVariants}
                           onClick={() => {
-                            onSelect((model as any).realId || model.id);
+                            onSelect((model as any).realId || model.id, model.provider);
                           }}
                           className={`
                             flex flex-col gap-1.5 p-1.5 rounded-md transition-all duration-300 border text-left group relative overflow-hidden h-full cursor-pointer
@@ -669,12 +677,12 @@ export const ModelSelector: React.FC<Props> = ({
                             }
                           `}
                         >
-                          <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center justify-between gap-2">
                             <div className="flex-1 min-w-0 pr-2">
                               <div className="flex items-center gap-1.5">
                                 <h4
-                                  className={`text-[10px] font-semibold truncate leading-tight ${
-                                    isSelected ? 'text-foreground font-black' : 'text-foreground/90'
+                                  className={`text-xs font-semibold truncate leading-tight ${
+                                    isSelected ? 'text-foreground font-bold' : 'text-foreground/90'
                                   } ${
                                     (model as any).status === 'deprecated'
                                       ? 'line-through opacity-60'
@@ -694,13 +702,13 @@ export const ModelSelector: React.FC<Props> = ({
                                 )}
 
                                 {(model as any).has_mtp && (
-                                  <span className="px-1.5 py-0.5 rounded text-[7px] font-mono font-bold bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 shrink-0">
-                                    ⚡ MTP
+                                  <span className="px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shrink-0">
+                                    MTP
                                   </span>
                                 )}
                               </div>
 
-                              <p className="text-[7.5px] font-mono text-muted-foreground/60 truncate uppercase tracking-tight mt-0.5 leading-none">
+                              <p className="text-[11px] font-mono text-muted-foreground truncate mt-0.5 leading-snug">
                                 {model.description || model.id}
                               </p>
                             </div>
@@ -713,14 +721,15 @@ export const ModelSelector: React.FC<Props> = ({
                                   e.stopPropagation();
                                   setExpandedModelId(isExpanded ? null : model.id);
                                 }}
-                                className={`p-1 rounded-md border transition-all shrink-0 ${
+                                aria-label={`Inspect ${model.name} capabilities`}
+                                className={`p-1.5 rounded-md border transition-colors shrink-0 cursor-pointer ${
                                   isExpanded
-                                    ? 'bg-primary/20 border-primary/40 text-primary'
-                                    : 'border-border/60 bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground hover:border-border'
+                                    ? 'bg-muted border-border-strong text-foreground'
+                                    : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
                                 }`}
                                 title="Model Capabilities, Specs & Maximum Potential"
                               >
-                                <Info size={11} />
+                                <Info size={12} />
                               </button>
 
                               {/* Native Model Load/Switch/Unload Button */}
@@ -741,13 +750,13 @@ export const ModelSelector: React.FC<Props> = ({
                                       }
                                       disabled={togglingModelId !== null}
                                       className={`
-                                         px-2 py-0.5 rounded border text-[7px] font-bold tracking-wider uppercase transition-colors shrink-0
+                                         px-2.5 py-1 rounded-md border text-[11px] font-semibold tracking-wide uppercase transition-colors shrink-0 cursor-pointer
                                          ${
                                            isThisModelLoaded
-                                             ? 'bg-red-500/20 border-red-500/40 text-red-400 hover:bg-red-500/30 font-black'
+                                             ? 'bg-red-500/20 border-red-500/40 text-red-400 hover:bg-red-500/30'
                                              : isAnyModelLoaded
-                                               ? 'bg-amber-500/10 border-amber-500/20 text-amber-400 hover:bg-amber-500/20'
-                                               : 'bg-primary/10 border-primary/20 text-primary hover:bg-primary/20'
+                                               ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
+                                               : 'bg-primary text-primary-foreground border-primary hover:opacity-90'
                                          }
                                          ${togglingModelId !== null ? 'opacity-50 cursor-not-allowed' : ''}
                                        `}
@@ -773,19 +782,19 @@ export const ModelSelector: React.FC<Props> = ({
                                     if (!isNoKey) onSelect((model as any).realId || model.id);
                                   }}
                                   className={`
-                                    px-2 py-0.5 rounded border text-[7.5px] font-mono font-bold tracking-wider uppercase transition-all flex items-center gap-1 shrink-0
+                                    px-2.5 py-1 rounded-md border text-[11px] font-mono font-semibold tracking-wide uppercase transition-colors flex items-center gap-1 shrink-0 cursor-pointer
                                     ${
                                       isSelected
                                         ? 'bg-primary text-primary-foreground border-primary shadow-sm'
                                         : isNoKey
                                           ? 'bg-muted/40 border-border text-muted-foreground/50 cursor-not-allowed'
-                                          : 'bg-muted/20 hover:bg-primary/20 border-border text-foreground hover:text-primary hover:border-primary/40'
+                                          : 'bg-muted/50 hover:bg-primary hover:text-primary-foreground border-border text-foreground hover:border-primary'
                                     }
                                   `}
                                 >
                                   {isSelected ? (
                                     <>
-                                      <Check size={9} className="stroke-[3]" />
+                                      <Check size={11} className="stroke-[2.5]" />
                                       Active
                                     </>
                                   ) : isNoKey ? (
@@ -807,96 +816,99 @@ export const ModelSelector: React.FC<Props> = ({
                                 exit={{ height: 0, opacity: 0 }}
                                 className="overflow-hidden"
                               >
-                                <div className="pt-2 mt-1 border-t border-border/40 flex flex-col gap-2">
+                                <div className="pt-2.5 mt-1.5 border-t border-border/50 flex flex-col gap-2.5">
                                   {/* Real Capabilities Grid */}
                                   <div>
-                                    <span className="text-[7px] font-mono font-black uppercase tracking-widest text-muted-foreground">
-                                      Real Capabilities & Maximum Potential
+                                    <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-muted-foreground">
+                                      Capabilities
                                     </span>
-                                    <div className="grid grid-cols-4 gap-1 mt-1">
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mt-1.5">
                                       <div
-                                        className={`p-1 rounded border text-[7px] font-mono flex flex-col gap-0.5 ${
+                                        className={`p-1.5 rounded-md border text-[11px] font-mono flex flex-col gap-0.5 ${
                                           (model as any).capabilities?.vision
-                                            ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300'
+                                            ? 'bg-muted border-border-strong text-foreground'
                                             : 'bg-muted/30 border-border text-muted-foreground'
                                         }`}
                                       >
-                                        <span className="font-bold">👁️ Vision</span>
-                                        <span className="text-[6.5px] opacity-80 leading-tight">
+                                        <span className="font-semibold">Vision</span>
+                                        <span className="text-[11px] opacity-80 leading-tight">
                                           {(model as any).capabilities?.vision
-                                            ? 'Multimodal Image/Doc'
+                                            ? 'Image & Doc'
                                             : 'Text-Only'}
                                         </span>
                                       </div>
 
                                       <div
-                                        className={`p-1 rounded border text-[7px] font-mono flex flex-col gap-0.5 ${
+                                        className={`p-1.5 rounded-md border text-[11px] font-mono flex flex-col gap-0.5 ${
                                           (model as any).capabilities?.audio
-                                            ? 'bg-purple-500/10 border-purple-500/30 text-purple-300'
+                                            ? 'bg-muted border-border-strong text-foreground'
                                             : 'bg-muted/30 border-border text-muted-foreground'
                                         }`}
                                       >
-                                        <span className="font-bold">🎧 Audio</span>
-                                        <span className="text-[6.5px] opacity-80 leading-tight">
+                                        <span className="font-semibold">Audio</span>
+                                        <span className="text-[11px] opacity-80 leading-tight">
                                           {(model as any).capabilities?.audio
-                                            ? 'Native Audio/Speech'
+                                            ? 'Native Audio'
                                             : 'No Audio'}
                                         </span>
                                       </div>
 
                                       <div
-                                        className={`p-1 rounded border text-[7px] font-mono flex flex-col gap-0.5 ${
+                                        className={`p-1.5 rounded-md border text-[11px] font-mono flex flex-col gap-0.5 ${
                                           (model as any).capabilities?.reasoning ||
                                           (model as any).supportsThinking
                                             ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
                                             : 'bg-muted/30 border-border text-muted-foreground'
                                         }`}
                                       >
-                                        <span className="font-bold">🧠 Reasoning</span>
-                                        <span className="text-[6.5px] opacity-80 leading-tight">
+                                        <span className="font-semibold">Reasoning</span>
+                                        <span className="text-[11px] opacity-80 leading-tight">
                                           {(model as any).capabilities?.reasoning ||
                                           (model as any).supportsThinking
                                             ? 'Deep Thinking'
-                                            : 'Direct Inference'}
+                                            : 'Standard'}
                                         </span>
                                       </div>
 
                                       <div
-                                        className={`p-1 rounded border text-[7px] font-mono flex flex-col gap-0.5 ${
+                                        className={`p-1.5 rounded-md border text-[11px] font-mono flex flex-col gap-0.5 ${
                                           (model as any).capabilities?.toolCalling
                                             ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                                             : 'bg-muted/30 border-border text-muted-foreground'
                                         }`}
                                       >
-                                        <span className="font-bold">🛠️ Tools</span>
-                                        <span className="text-[6.5px] opacity-80 leading-tight">
+                                        <span className="font-semibold">Tools</span>
+                                        <span className="text-[11px] opacity-80 leading-tight">
                                           {(model as any).capabilities?.toolCalling
-                                            ? 'Native Functions'
-                                            : 'Standard Text'}
+                                            ? 'Functions'
+                                            : 'Text-Only'}
                                         </span>
                                       </div>
                                     </div>
                                   </div>
 
                                   {/* Specifications Matrix */}
-                                  <div className="grid grid-cols-3 gap-1 bg-muted/20 p-1.5 rounded-md border border-border/40 text-[7px] font-mono">
-                                    <div>
+                                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 bg-muted/30 p-2 rounded-md border border-border text-[11px] font-mono">
+                                    <div className="min-w-0">
                                       <span className="text-muted-foreground block">Context:</span>
-                                      <span className="font-bold text-foreground">
+                                      <span className="font-semibold text-foreground block truncate">
                                         {model.specs?.contextWindow || '128K'}
                                       </span>
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                       <span className="text-muted-foreground block">
                                         Max Output:
                                       </span>
-                                      <span className="font-bold text-foreground">
+                                      <span className="font-semibold text-foreground block truncate">
                                         {model.specs?.maxOutput || '8K'}
                                       </span>
                                     </div>
-                                    <div>
+                                    <div className="col-span-2 min-w-0">
                                       <span className="text-muted-foreground block">Modality:</span>
-                                      <span className="font-bold text-foreground">
+                                      <span
+                                        className="font-semibold text-foreground block truncate"
+                                        title={model.specs?.modality || 'Text'}
+                                      >
                                         {model.specs?.modality || 'Text'}
                                       </span>
                                     </div>
@@ -904,7 +916,7 @@ export const ModelSelector: React.FC<Props> = ({
 
                                   {/* Model Description */}
                                   {model.description && (
-                                    <p className="text-[7.5px] text-foreground/80 leading-snug">
+                                    <p className="text-xs text-foreground/85 leading-relaxed">
                                       {model.description}
                                     </p>
                                   )}
@@ -912,14 +924,14 @@ export const ModelSelector: React.FC<Props> = ({
                                   {/* Features List */}
                                   {model.features && model.features.length > 0 && (
                                     <div>
-                                      <span className="text-[7px] font-black uppercase tracking-widest text-muted-foreground/80">
-                                        Features & Architectural Highlights
+                                      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                        Highlights
                                       </span>
-                                      <ul className="list-disc list-outside ml-3 mt-0.5 space-y-0.5">
+                                      <ul className="list-disc list-outside ml-4 mt-1 space-y-0.5">
                                         {model.features.map((f: string, i: number) => (
                                           <li
                                             key={i}
-                                            className="text-[8px] text-foreground/80 leading-snug"
+                                            className="text-[11px] text-foreground/85 leading-snug"
                                           >
                                             {f}
                                           </li>
@@ -931,14 +943,14 @@ export const ModelSelector: React.FC<Props> = ({
                                   {/* Pros and Cons */}
                                   {model.pros && model.pros.length > 0 && (
                                     <div>
-                                      <span className="text-[7px] font-black uppercase tracking-widest text-emerald-500/80">
+                                      <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
                                         Strengths
                                       </span>
-                                      <ul className="list-disc list-outside ml-3 mt-0.5 space-y-0.5">
+                                      <ul className="list-disc list-outside ml-4 mt-1 space-y-0.5">
                                         {model.pros.map((p: string, i: number) => (
                                           <li
                                             key={i}
-                                            className="text-[8px] text-emerald-500/90 leading-snug"
+                                            className="text-[11px] text-emerald-400/90 leading-snug"
                                           >
                                             {p}
                                           </li>
@@ -948,14 +960,14 @@ export const ModelSelector: React.FC<Props> = ({
                                   )}
                                   {model.cons && model.cons.length > 0 && (
                                     <div>
-                                      <span className="text-[7px] font-black uppercase tracking-widest text-destructive/80">
+                                      <span className="text-[11px] font-semibold uppercase tracking-wider text-destructive">
                                         Considerations
                                       </span>
-                                      <ul className="list-disc list-outside ml-3 mt-0.5 space-y-0.5">
+                                      <ul className="list-disc list-outside ml-4 mt-1 space-y-0.5">
                                         {model.cons.map((c: string, i: number) => (
                                           <li
                                             key={i}
-                                            className="text-[8px] text-destructive/90 leading-snug"
+                                            className="text-[11px] text-destructive/90 leading-snug"
                                           >
                                             {c}
                                           </li>

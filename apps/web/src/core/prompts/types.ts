@@ -7,7 +7,7 @@
 
 import type { ChatMessage } from '@src/infrastructure/types';
 
-export type PromptCategory = 'websearch' | 'diagram' | 'code' | 'general';
+export type PromptCategory = 'websearch' | 'diagram' | 'presentation' | 'code' | 'general';
 
 export type SafetyLevel = 'standard' | 'enhanced' | 'strict';
 

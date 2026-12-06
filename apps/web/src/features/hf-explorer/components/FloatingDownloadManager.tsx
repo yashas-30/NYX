@@ -51,25 +51,22 @@ export const FloatingDownloadManager: React.FC<FloatingDownloadManagerProps> = (
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.15 }}
-            className="absolute bottom-14 right-0 w-[380px] max-w-[calc(100vw-32px)] bg-[#09090b] border border-white/10 rounded-2xl shadow-2xl shadow-black/95 p-4 flex flex-col gap-3 backdrop-blur-2xl"
-            style={{
-              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.8), 0 0 1px 1px rgba(255, 255, 255, 0.08)',
-            }}
+            className="absolute bottom-14 right-0 w-[380px] max-w-[calc(100vw-32px)] bg-popover border border-border-strong rounded-xl shadow-2xl p-4 flex flex-col gap-3"
           >
             {/* Header */}
-            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+            <div className="flex items-center justify-between pb-2 border-b border-border">
               <div className="flex items-center gap-2">
                 <DownloadSimple size={15} weight="bold" className="text-primary" />
                 <span className="text-[13px] font-bold text-foreground tracking-wide">
                   Downloads
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-muted-foreground font-semibold">
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-semibold">
                   {downloadEntries.length}
                 </span>
               </div>
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-white/10 transition-colors cursor-pointer"
+                className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                 aria-label="Close download popover"
               >
                 <X size={14} weight="bold" />
@@ -89,7 +86,7 @@ export const FloatingDownloadManager: React.FC<FloatingDownloadManagerProps> = (
                 return (
                   <div
                     key={key}
-                    className="p-3 rounded-xl bg-[#121214] border border-white/5 flex flex-col gap-2 transition-all hover:border-white/15"
+                    className="p-3 rounded-xl bg-muted/50 border border-border flex flex-col gap-2 transition-all hover:border-border-strong"
                   >
                     {/* File info row */}
                     <div className="flex items-start justify-between gap-2">
@@ -229,15 +226,15 @@ export const FloatingDownloadManager: React.FC<FloatingDownloadManagerProps> = (
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`flex items-center gap-2.5 px-4 py-2.5 rounded-full shadow-2xl border transition-all cursor-pointer ${
+        className={`flex items-center gap-2.5 px-4 py-2.5 rounded-full shadow-lg border transition-all cursor-pointer ${
           isAnyDownloading
-            ? 'bg-[#121214] border-primary/40 text-primary hover:border-primary shadow-primary/20'
-            : 'bg-[#121214] border-white/15 text-foreground hover:border-white/30 shadow-black/90'
+            ? 'bg-card border-primary/40 text-primary hover:border-primary shadow-primary/20'
+            : 'bg-card border-border text-foreground hover:border-border-strong'
         }`}
         style={{
           boxShadow: isAnyDownloading
-            ? '0 8px 32px rgba(59, 130, 246, 0.25), 0 0 1px 1px rgba(255, 255, 255, 0.1)'
-            : '0 8px 32px rgba(0, 0, 0, 0.8), 0 0 1px 1px rgba(255, 255, 255, 0.1)',
+            ? '0 8px 32px rgba(59, 130, 246, 0.25), 0 0 1px 1px rgba(0, 0, 0, 0.05)'
+            : '0 4px 20px rgba(0, 0, 0, 0.08), 0 0 1px 1px rgba(0, 0, 0, 0.05)',
         }}
         title="Active Downloads"
       >

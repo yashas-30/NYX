@@ -7,11 +7,79 @@ import { ModelOption } from '../types.js';
  */
 export const OPENROUTER_MODELS: ModelOption[] = [
   // ═══════════════════════════════════════════════════════════════════════════════
-  // OPENROUTER CURRENT LIVE FREE MODELS CATALOG (17 MODELS)
+  // OPENROUTER CURRENT LIVE FREE MODELS CATALOG
   // Verified from OpenRouter /api/v1/models free tier registry
   // ═══════════════════════════════════════════════════════════════════════════════
 
-  // 1. InclusionAI: Ling 3.0 Flash Sante (Free)
+  // 0. OpenRouter: Free Tier Auto Router (Recommended)
+  {
+    id: 'openrouter/free',
+    name: 'OpenRouter Free (Auto Router)',
+    provider: 'openrouter',
+    status: 'ga',
+    description:
+      'OpenRouter automatic free router. Dynamically routes prompts to the highest-availability active free-tier model on OpenRouter.',
+    specs: {
+      contextWindow: '262,144 (262K)',
+      maxOutput: '8,192 (8K)',
+      modality: 'Text',
+    },
+    capabilities: {
+      vision: false,
+      reasoning: true,
+      toolCalling: true,
+      structuredOutput: true,
+    },
+    supportsThinking: true,
+    features: [
+      'Automatic failover across healthy OpenRouter free models',
+      'Zero credit token cost with 50 free requests per day',
+      'Fast streaming and low-latency execution',
+    ],
+    pros: ['Always routes to an active free provider', 'Zero cost'],
+    cons: ['Provider may vary per request', '20 RPM / 50 RPD free limit'],
+    limits: {
+      rpm: 20,
+      tpm: null,
+      rpd: 50,
+    },
+  },
+
+  // 1. InclusionAI: Ling 3.0 Flash VL (Free - Multimodal Vision)
+  {
+    id: 'inclusionai/ling-3.0-flash-vl:free',
+    name: 'Ling 3.0 Flash VL (Free)',
+    provider: 'openrouter',
+    status: 'ga',
+    description:
+      'InclusionAI Ling 3.0 Flash VL open multimodal vision-language model with image ingestion and visual document parsing.',
+    specs: {
+      contextWindow: '262,144 (262K)',
+      maxOutput: '32,768 (32K)',
+      modality: 'Text, Image',
+    },
+    capabilities: {
+      vision: true,
+      reasoning: true,
+      toolCalling: true,
+      structuredOutput: false,
+    },
+    supportsThinking: true,
+    features: [
+      '262K Context Window',
+      'Multimodal image analysis and visual document understanding',
+      'Free tier access with zero token cost',
+    ],
+    pros: ['Visual multimodal understanding at zero cost', '262K context'],
+    cons: ['20 RPM / 50 RPD free tier limit'],
+    limits: {
+      rpm: 20,
+      tpm: null,
+      rpd: 50,
+    },
+  },
+
+  // 2. InclusionAI: Ling 3.0 Flash Sante (Free)
   {
     id: 'inclusionai/ling-3.0-flash-sante:free',
     name: 'Ling 3.0 Flash Sante (Free)',
@@ -367,11 +435,11 @@ export const OPENROUTER_MODELS: ModelOption[] = [
     },
     capabilities: {
       vision: true,
-      reasoning: true,
+      reasoning: false,
       toolCalling: false,
       structuredOutput: false,
     },
-    supportsThinking: true,
+    supportsThinking: false,
     features: [
       '128K Context Window',
       'Multimodal text and image safety screening',
@@ -556,36 +624,101 @@ export const OPENROUTER_MODELS: ModelOption[] = [
     },
   },
 
-  // 17. Free Models Router
+  // 17. Z-AI: GLM 5.2 (Free)
   {
-    id: 'openrouter/free',
-    name: 'Free Models Router',
+    id: 'z-ai/glm-5.2:free',
+    name: 'GLM 5.2 (Free)',
     provider: 'openrouter',
     status: 'ga',
     description:
-      'OpenRouter automated free model router that dynamically selects an optimal available free model based on task modality, tool calling, and structured output requirements.',
+      'Z-AI GLM 5.2 open general language and reasoning model on OpenRouter free tier.',
     specs: {
-      contextWindow: '200,000 (200K)',
-      maxOutput: '32,768 (32K)',
-      modality: 'Text, Image',
+      contextWindow: '32,768 (32K)',
+      maxOutput: '29,491 (29K)',
+      modality: 'Text',
     },
     capabilities: {
-      vision: true,
+      vision: false,
       reasoning: true,
       toolCalling: true,
       structuredOutput: true,
     },
     supportsThinking: true,
     features: [
-      'Dynamic model selection across all live free endpoints',
-      'Automated failover and capability routing',
-      'Zero cost inference across multimodal and tool workflows',
+      '32K Context Window',
+      'Fast general-purpose reasoning and multilingual conversation',
+      'Zero credit token cost on OpenRouter free tier',
     ],
-    pros: [
-      'Maximum uptime with automatic fallback across free models',
-      'Supports tools, vision, and schemas',
+    pros: ['Solid bilingual reasoning', 'Zero cost'],
+    cons: ['32K context limit', '20 RPM / 50 RPD free limit'],
+    limits: {
+      rpm: 20,
+      tpm: null,
+      rpd: 50,
+    },
+  },
+
+  // 18. Nex AGI: Nex-N2.5-Mini (Free)
+  {
+    id: 'nex-agi/nex-n2.5-mini:free',
+    name: 'Nex N2.5 Mini (Free)',
+    provider: 'openrouter',
+    status: 'ga',
+    description:
+      'Nex AGI lightweight high-efficiency agent model with 262K context and 235K maximum output tokens on OpenRouter free tier.',
+    specs: {
+      contextWindow: '262,144 (262K)',
+      maxOutput: '235,929 (235K)',
+      modality: 'Text',
+    },
+    capabilities: {
+      vision: false,
+      reasoning: true,
+      toolCalling: true,
+      structuredOutput: true,
+    },
+    supportsThinking: true,
+    features: [
+      '262K Context Window',
+      'Massive 235K Output Token generation headroom',
+      'Agentic workflow execution and structured outputs',
     ],
-    cons: ['Selected model may vary across requests'],
+    pros: ['Ultra-long generation headroom', 'Zero token cost'],
+    cons: ['20 RPM / 50 RPD free tier limit'],
+    limits: {
+      rpm: 20,
+      tpm: null,
+      rpd: 50,
+    },
+  },
+
+  // 19. Nex AGI: Nex-N2.5-Pro (Free)
+  {
+    id: 'nex-agi/nex-n2.5-pro:free',
+    name: 'Nex N2.5 Pro (Free)',
+    provider: 'openrouter',
+    status: 'ga',
+    description:
+      'Nex AGI flagship reasoning agent model with 262K context and 235K output token limit on OpenRouter free tier.',
+    specs: {
+      contextWindow: '262,144 (262K)',
+      maxOutput: '235,929 (235K)',
+      modality: 'Text',
+    },
+    capabilities: {
+      vision: false,
+      reasoning: true,
+      toolCalling: true,
+      structuredOutput: true,
+    },
+    supportsThinking: true,
+    features: [
+      '262K Context Window',
+      'Massive 235K Output Token headroom',
+      'Advanced multi-step reasoning and tool orchestration',
+    ],
+    pros: ['Pro-tier reasoning capability at zero cost', '235K output headroom'],
+    cons: ['20 RPM / 50 RPD free tier limit'],
     limits: {
       rpm: 20,
       tpm: null,

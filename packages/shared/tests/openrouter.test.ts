@@ -3,11 +3,13 @@ import { OPENROUTER_MODELS } from '../src/models/openrouter';
 import { detectProvider, getModelCapabilities, parseTokenCount } from '../src/provider';
 
 describe('OpenRouter Live Free Models Catalog', () => {
-  it('contains exactly the 17 current live free models from OpenRouter API', () => {
-    expect(OPENROUTER_MODELS).toHaveLength(17);
+  it('contains the 21 current live free models from OpenRouter API', () => {
+    expect(OPENROUTER_MODELS).toHaveLength(21);
 
     const modelIds = OPENROUTER_MODELS.map((m) => m.id);
     expect(modelIds).toEqual([
+      'openrouter/free',
+      'inclusionai/ling-3.0-flash-vl:free',
       'inclusionai/ling-3.0-flash-sante:free',
       'inclusionai/ling-3.0-flash-fin:free',
       'dots-studio/dots-3-note-preview:free',
@@ -24,7 +26,9 @@ describe('OpenRouter Live Free Models Catalog', () => {
       'google/gemma-4-26b-a4b-it:free',
       'google/gemma-4-31b-it:free',
       'nvidia/nemotron-3-super-120b-a12b:free',
-      'openrouter/free',
+      'z-ai/glm-5.2:free',
+      'nex-agi/nex-n2.5-mini:free',
+      'nex-agi/nex-n2.5-pro:free',
     ]);
   });
 
@@ -66,14 +70,19 @@ describe('OpenRouter Live Free Models Catalog', () => {
     expect(ctxMap['google/gemma-4-31b-it:free']).toBe(262144);
     expect(ctxMap['nvidia/nemotron-3-super-120b-a12b:free']).toBe(262144);
 
-    // 200K Free Router
-    expect(ctxMap['openrouter/free']).toBe(200000);
+    // 262K Free Router & Nex models
+    expect(ctxMap['openrouter/free']).toBe(262144);
+    expect(ctxMap['nex-agi/nex-n2.5-mini:free']).toBe(262144);
+    expect(ctxMap['nex-agi/nex-n2.5-pro:free']).toBe(262144);
 
     // 128K model
     expect(ctxMap['nvidia/nemotron-3.5-content-safety:free']).toBe(128000);
 
     // 65K model
     expect(ctxMap['liquid/lfm-2.5-2.6b:free']).toBe(65536);
+
+    // 32K model
+    expect(ctxMap['z-ai/glm-5.2:free']).toBe(32768);
   });
 
   it('routes every free model ID to openrouter via detectProvider', () => {

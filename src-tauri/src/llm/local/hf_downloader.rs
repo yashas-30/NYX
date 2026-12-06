@@ -43,6 +43,9 @@ pub struct PersistentDownload {
     /// Set of chunk indices completed on disk for resumption.
     #[serde(default)]
     pub completed_chunks: Option<Vec<u32>>,
+    /// Dedicated model folder name where the file resides.
+    #[serde(default)]
+    pub model_folder: Option<String>,
 }
 
 pub struct DownloadTask {
@@ -638,6 +641,10 @@ async fn download_hf_model_concurrent(
     }
 
     let initial_downloaded = (completed_set.len() as u64 * CHUNK_SIZE).min(total_size);
+    let model_folder = dest_part.parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .map(String::from);
 
     // Save initial persistence entry
     {
@@ -652,6 +659,7 @@ async fn download_hf_model_concurrent(
                 downloaded: initial_downloaded,
                 repo_id: repo_id.clone(),
                 completed_chunks: Some(completed_set.iter().cloned().collect()),
+                model_folder: model_folder.clone(),
             },
         );
     }
@@ -679,6 +687,10 @@ async fn download_hf_model_concurrent(
     let prog_repo_id = repo_id.clone();
     let prog_filename = dest_part.file_name().unwrap_or_default().to_string_lossy().replace(".part", "");
     let prog_url = url.clone();
+    let prog_model_folder = dest_part.parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .map(String::from);
     let prog_completed = Arc::clone(&completed_chunks_arc);
     let prog_in_flight = Arc::clone(&in_flight);
     let prog_cb = Arc::clone(&on_progress);
@@ -729,6 +741,7 @@ async fn download_hf_model_concurrent(
                             downloaded: current_downloaded,
                             repo_id: prog_repo_id.clone(),
                             completed_chunks: Some(comp_vec),
+                            model_folder: prog_model_folder.clone(),
                         },
                     );
                 }
@@ -873,6 +886,7 @@ async fn download_hf_model_concurrent(
                 downloaded: completed_bytes,
                 repo_id: repo_id.clone(),
                 completed_chunks: Some(comp_vec),
+                model_folder: model_folder.clone(),
             },
         );
         drop(pd);

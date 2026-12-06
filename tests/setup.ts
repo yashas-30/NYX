@@ -80,4 +80,47 @@ if (typeof window !== 'undefined') {
       configurable: true,
     });
   }
+
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+  if (isJsdom || typeof window.scrollTo !== 'function') {
+    window.scrollTo = () => {};
+  }
+  if (typeof HTMLCanvasElement !== 'undefined') {
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    if (isJsdom || !origGetContext || typeof origGetContext !== 'function') {
+      HTMLCanvasElement.prototype.getContext = function () {
+        return {
+          fillStyle: '',
+          strokeStyle: '',
+          globalAlpha: 1,
+          fillRect: () => {},
+          clearRect: () => {},
+          getImageData: () => ({ data: [] }),
+          putImageData: () => {},
+          createImageData: () => [],
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          createRadialGradient: () => ({ addColorStop: () => {} }),
+          setTransform: () => {},
+          drawImage: () => {},
+          save: () => {},
+          fillText: () => {},
+          restore: () => {},
+          beginPath: () => {},
+          moveTo: () => {},
+          lineTo: () => {},
+          closePath: () => {},
+          stroke: () => {},
+          translate: () => {},
+          scale: () => {},
+          rotate: () => {},
+          arc: () => {},
+          fill: () => {},
+          measureText: () => ({ width: 0 }),
+          transform: () => {},
+          rect: () => {},
+          clip: () => {},
+        } as any;
+      };
+    }
+  }
 }

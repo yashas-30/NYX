@@ -236,99 +236,145 @@ pub fn decode_html_entities(input: &str) -> String {
         .replace("&nbsp;", " ")
 }
 
-pub fn parse_duckduckgo_lite(html: &str, num_results: usize) -> Vec<(String, String, String)> {
+pub fn parse_duckduckgo_html(html: &str, num_results: usize) -> Vec<(String, String, String)> {
     let mut results = Vec::new();
     let mut seen_urls = std::collections::HashSet::new();
     let document = scraper::Html::parse_document(html);
 
     if let (Ok(result_sel), Ok(link_sel), Ok(snip_sel)) = (
-        scraper::Selector::parse(".result, .web-result, .results_links, .result--standard"),
-        scraper::Selector::parse("a.result__a, h2 a, a.result-link, .result__title a"),
-        scraper::Selector::parse(".result__snippet, a.result__snippet, td.result-snippet, .result__body"),
+        scraper::Selector::parse(".result, .web-result, .results_links"),
+        scraper::Selector::parse(".result__a, .result__title a, a.result__url"),
+        scraper::Selector::parse(".result__snippet, a.result__snippet, div.result__snippet"),
     ) {
-        for el in document.select(&result_sel) {
-            if let Some(link_el) = el.select(&link_sel).next() {
-                let raw_url = link_el.value().attr("href").unwrap_or("");
-                let raw_title: String = link_el.text().collect::<Vec<_>>().join(" ").trim().to_string();
-                let title = decode_html_entities(&raw_title);
+        for result_el in document.select(&result_sel) {
+            let link_el = match result_el.select(&link_sel).next() {
+                Some(el) => el,
+                None => continue,
+            };
 
-                if title.is_empty() || title.len() < 2 || title.contains("DuckDuckGo") || title.eq_ignore_ascii_case("images") {
-                    continue;
-                }
+            let raw_url = link_el.value().attr("href").unwrap_or("");
+            let raw_title: String = link_el.text().collect::<Vec<_>>().join(" ").trim().to_string();
+            let title = decode_html_entities(&raw_title);
 
-                let real_url = if let Some(pos) = raw_url.find("uddg=") {
-                    let encoded = &raw_url[pos + 5..];
-                    let end_pos = encoded.find('&').unwrap_or(encoded.len());
-                    urlencoding::decode(&encoded[..end_pos]).unwrap_or(std::borrow::Cow::Borrowed(raw_url)).to_string()
-                } else if raw_url.starts_with("http") && !raw_url.contains("duckduckgo.com") {
-                    raw_url.to_string()
-                } else {
-                    continue;
-                };
+            if title.is_empty() || title.len() < 2 || title.contains("DuckDuckGo") {
+                continue;
+            }
 
-                if real_url.is_empty() || real_url.contains("duckduckgo.com") || seen_urls.contains(&real_url) {
-                    continue;
-                }
+            let real_url = if let Some(pos) = raw_url.find("uddg=") {
+                let encoded = &raw_url[pos + 5..];
+                let end_pos = encoded.find('&').unwrap_or(encoded.len());
+                urlencoding::decode(&encoded[..end_pos]).unwrap_or(std::borrow::Cow::Borrowed(raw_url)).to_string()
+            } else if raw_url.starts_with("http") && !raw_url.contains("duckduckgo.com") {
+                raw_url.to_string()
+            } else {
+                continue;
+            };
 
-                let snippet = if let Some(snip_el) = el.select(&snip_sel).next() {
-                    let raw_snip: String = snip_el.text().collect::<Vec<_>>().join(" ").trim().to_string();
-                    decode_html_entities(&raw_snip)
-                } else {
-                    title.clone()
-                };
+            if real_url.is_empty() || seen_urls.contains(&real_url) {
+                continue;
+            }
 
-                seen_urls.insert(real_url.clone());
-                results.push((title, real_url, snippet));
-                if results.len() >= num_results {
-                    return results;
-                }
+            let snippet = if let Some(snip_el) = result_el.select(&snip_sel).next() {
+                let raw_snip: String = snip_el.text().collect::<Vec<_>>().join(" ").trim().to_string();
+                decode_html_entities(&raw_snip)
+            } else {
+                title.clone()
+            };
+
+            seen_urls.insert(real_url.clone());
+            results.push((title, real_url, snippet));
+            if results.len() >= num_results {
+                break;
             }
         }
     }
 
     if results.is_empty() {
-        if let (Ok(link_sel), Ok(snip_sel)) = (
-            scraper::Selector::parse("a.result-link, a.result__url, table a"),
-            scraper::Selector::parse("td.result-snippet, .result-snippet"),
-        ) {
-            let links: Vec<_> = document.select(&link_sel).collect();
-            let snips: Vec<_> = document.select(&snip_sel).collect();
+        return parse_duckduckgo_lite(html, num_results);
+    }
 
-            for (i, link_el) in links.iter().enumerate() {
-                let raw_url = link_el.value().attr("href").unwrap_or("");
-                let raw_title: String = link_el.text().collect::<Vec<_>>().join(" ").trim().to_string();
-                let title = decode_html_entities(&raw_title);
+    results
+}
 
-                if title.is_empty() || title.len() < 2 || title.contains("DuckDuckGo") {
-                    continue;
+pub fn parse_duckduckgo_lite(html: &str, num_results: usize) -> Vec<(String, String, String)> {
+    let mut results = Vec::new();
+    let mut seen_urls = std::collections::HashSet::new();
+    let document = scraper::Html::parse_document(html);
+
+    // 1. Zero-click info check (official summary / definition / infobox)
+    if let (Ok(zc_link_sel), Ok(zc_desc_sel)) = (
+        scraper::Selector::parse("table tr td a"),
+        scraper::Selector::parse("table tr td"),
+    ) {
+        let text_lower = html.to_lowercase();
+        if text_lower.contains("zero-click info") {
+            let mut zc_url = String::new();
+            let mut zc_title = String::new();
+            for el in document.select(&zc_link_sel) {
+                let href = el.value().attr("href").unwrap_or("");
+                let text = el.text().collect::<Vec<_>>().join(" ").trim().to_string();
+                if href.starts_with("http") && !href.contains("duckduckgo.com") && !text.is_empty() {
+                    zc_url = href.to_string();
+                    zc_title = decode_html_entities(&text);
+                    break;
                 }
-
-                let real_url = if let Some(pos) = raw_url.find("uddg=") {
-                    let encoded = &raw_url[pos + 5..];
-                    let end_pos = encoded.find('&').unwrap_or(encoded.len());
-                    urlencoding::decode(&encoded[..end_pos]).unwrap_or(std::borrow::Cow::Borrowed(raw_url)).to_string()
-                } else if raw_url.starts_with("http") && !raw_url.contains("duckduckgo.com") {
-                    raw_url.to_string()
-                } else {
-                    continue;
-                };
-
-                if real_url.is_empty() || real_url.contains("duckduckgo.com") || seen_urls.contains(&real_url) {
-                    continue;
+            }
+            if !zc_url.is_empty() {
+                for el in document.select(&zc_desc_sel) {
+                    let text = el.text().collect::<Vec<_>>().join(" ").trim().to_string();
+                    if text.len() > 60 && !text.contains("Zero-click info") && !text.contains("DuckDuckGo") {
+                        let snippet = decode_html_entities(&text);
+                        seen_urls.insert(zc_url.clone());
+                        results.push((zc_title, zc_url, snippet));
+                        break;
+                    }
                 }
+            }
+        }
+    }
 
-                let snippet = if let Some(snip_el) = snips.get(i) {
-                    let raw_snip: String = snip_el.text().collect::<Vec<_>>().join(" ").trim().to_string();
-                    decode_html_entities(&raw_snip)
-                } else {
-                    title.clone()
-                };
+    // 2. Web search results from DDG Lite table (a.result-link and td.result-snippet)
+    if let (Ok(link_sel), Ok(snip_sel)) = (
+        scraper::Selector::parse("a.result-link"),
+        scraper::Selector::parse("td.result-snippet"),
+    ) {
+        let links: Vec<_> = document.select(&link_sel).collect();
+        let snips: Vec<_> = document.select(&snip_sel).collect();
 
-                seen_urls.insert(real_url.clone());
-                results.push((title, real_url, snippet));
-                if results.len() >= num_results {
-                    return results;
-                }
+        for (i, link_el) in links.iter().enumerate() {
+            let raw_url = link_el.value().attr("href").unwrap_or("");
+            let raw_title: String = link_el.text().collect::<Vec<_>>().join(" ").trim().to_string();
+            let title = decode_html_entities(&raw_title);
+
+            if title.is_empty() || title.len() < 2 || title.contains("DuckDuckGo") {
+                continue;
+            }
+
+            let real_url = if let Some(pos) = raw_url.find("uddg=") {
+                let encoded = &raw_url[pos + 5..];
+                let end_pos = encoded.find('&').unwrap_or(encoded.len());
+                urlencoding::decode(&encoded[..end_pos]).unwrap_or(std::borrow::Cow::Borrowed(raw_url)).to_string()
+            } else if raw_url.starts_with("http") && !raw_url.contains("duckduckgo.com") {
+                raw_url.to_string()
+            } else {
+                continue;
+            };
+
+            if real_url.is_empty() || seen_urls.contains(&real_url) {
+                continue;
+            }
+
+            let snippet = if let Some(snip_el) = snips.get(i) {
+                let raw_snip: String = snip_el.text().collect::<Vec<_>>().join(" ").trim().to_string();
+                decode_html_entities(&raw_snip)
+            } else {
+                title.clone()
+            };
+
+            seen_urls.insert(real_url.clone());
+            results.push((title, real_url, snippet));
+            if results.len() >= num_results {
+                return results;
             }
         }
     }
@@ -336,51 +382,182 @@ pub fn parse_duckduckgo_lite(html: &str, num_results: usize) -> Vec<(String, Str
     results
 }
 
-pub async fn fetch_duckduckgo_results(query: &str, limit: usize) -> Vec<(String, String, String)> {
-    static TAG_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"<[^>]*>"#).unwrap());
+pub async fn fetch_google_news_rss(query: &str, limit: usize) -> Vec<(String, String, String)> {
+    let url = format!(
+        "https://news.google.com/rss/search?q={}&hl=en-US&gl=US&ceid=US:en",
+        urlencoding::encode(query)
+    );
+    let mut results = Vec::new();
+    if let Ok(Ok(resp)) = tokio::time::timeout(
+        Duration::from_millis(4500),
+        HTTP_CLIENT.get(&url)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .send()
+    ).await {
+        if resp.status().is_success() {
+            if let Ok(xml) = resp.text().await {
+                static ITEM_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<item>(.*?)</item>").unwrap());
+                static TITLE_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<title>(.*?)</title>").unwrap());
+                static LINK_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<link>(.*?)</link>").unwrap());
+                static PUBDATE_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<pubDate>(.*?)</pubDate>").unwrap());
+                static SOURCE_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"(?s)<source[^>]*>(.*?)</source>"#).unwrap());
 
-    let q_wiki = query.to_string();
-    let wiki_fut = async move {
-        let wiki_url = format!(
-            "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&srlimit=15&format=json&utf8=1",
-            urlencoding::encode(&q_wiki)
-        );
-        if let Ok(Ok(resp)) = tokio::time::timeout(Duration::from_millis(4500), HTTP_CLIENT.get(&wiki_url).send()).await {
-            if resp.status().is_success() {
-                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                    if let Some(search) = json["query"]["search"].as_array() {
-                        let mut list = Vec::new();
-                        for item in search.iter().take(limit) {
-                            let title = item["title"].as_str().unwrap_or("").to_string();
-                            let snippet_raw = item["snippet"].as_str().unwrap_or("");
-                            let snippet = decode_html_entities(&TAG_RE.replace_all(snippet_raw, "").trim());
-                            if !title.is_empty() {
-                                let page_url = format!("https://en.wikipedia.org/wiki/{}", urlencoding::encode(&title));
-                                list.push((title, page_url, snippet));
+                for cap in ITEM_RE.captures_iter(&xml) {
+                    if let Some(item) = cap.get(1).map(|m| m.as_str()) {
+                        let title = TITLE_RE.captures(item).and_then(|c| c.get(1)).map(|m| decode_html_entities(m.as_str().trim())).unwrap_or_default();
+                        let link = LINK_RE.captures(item).and_then(|c| c.get(1)).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
+                        let pub_date = PUBDATE_RE.captures(item).and_then(|c| c.get(1)).map(|m| m.as_str().trim()).unwrap_or("");
+                        let source = SOURCE_RE.captures(item).and_then(|c| c.get(1)).map(|m| decode_html_entities(m.as_str().trim())).unwrap_or_default();
+
+                        if !title.is_empty() && !link.is_empty() {
+                            let snippet = if !pub_date.is_empty() && !source.is_empty() {
+                                format!("Published: {} by {}. {}", pub_date, source, title)
+                            } else if !source.is_empty() {
+                                format!("Source: {}. {}", source, title)
+                            } else {
+                                title.clone()
+                            };
+                            results.push((title, link, snippet));
+                            if results.len() >= limit {
+                                break;
                             }
                         }
-                        return list;
                     }
                 }
             }
         }
-        Vec::new()
-    };
+    }
+    results
+}
+
+pub async fn fetch_wikipedia_summary(query: &str) -> Option<(String, String, String)> {
+    let clean_term = query.trim().trim_end_matches('?');
+    if clean_term.is_empty() {
+        return None;
+    }
+
+    // Step 1: Query OpenSearch API to resolve exact Wikipedia article title
+    let search_url = format!(
+        "https://en.wikipedia.org/w/api.php?action=opensearch&search={}&limit=1&namespace=0&format=json",
+        urlencoding::encode(clean_term)
+    );
+
+    let search_resp = tokio::time::timeout(
+        Duration::from_millis(2500),
+        HTTP_CLIENT.get(&search_url)
+            .header("User-Agent", "NYX-AI-Desktop/1.0 (https://github.com/yashas-30/NYX; nyx@nyx.app)")
+            .send()
+    ).await.ok()?.ok()?;
+
+    if !search_resp.status().is_success() {
+        return None;
+    }
+
+    let search_json = search_resp.json::<serde_json::Value>().await.ok()?;
+    let titles = search_json.get(1)?.as_array()?;
+    let best_title = titles.first()?.as_str()?;
+    if best_title.is_empty() {
+        return None;
+    }
+
+    // Step 2: Fetch structured page summary from Wikipedia REST v1 API
+    let summary_url = format!(
+        "https://en.wikipedia.org/api/rest_v1/page/summary/{}",
+        urlencoding::encode(best_title)
+    );
+
+    let sum_resp = tokio::time::timeout(
+        Duration::from_millis(2500),
+        HTTP_CLIENT.get(&summary_url)
+            .header("User-Agent", "NYX-AI-Desktop/1.0 (https://github.com/yashas-30/NYX; nyx@nyx.app)")
+            .send()
+    ).await.ok()?.ok()?;
+
+    if !sum_resp.status().is_success() {
+        return None;
+    }
+
+    let sum_json = sum_resp.json::<serde_json::Value>().await.ok()?;
+    let extract = sum_json.get("extract")?.as_str()?.trim();
+    let page_url = sum_json.get("content_urls")
+        .and_then(|cu| cu.get("desktop"))
+        .and_then(|d| d.get("page"))
+        .and_then(|p| p.as_str())
+        .unwrap_or("");
+    let display_title = sum_json.get("title").and_then(|t| t.as_str()).unwrap_or(best_title);
+
+    if !extract.is_empty() && !page_url.is_empty() {
+        Some((
+            format!("{} (Wikipedia)", display_title),
+            page_url.to_string(),
+            extract.to_string(),
+        ))
+    } else {
+        None
+    }
+}
+
+pub fn calculate_domain_authority_score(url: &str) -> f32 {
+    let lower = url.to_lowercase();
+    let host = lower
+        .split("://")
+        .nth(1)
+        .unwrap_or(&lower)
+        .split('/')
+        .next()
+        .unwrap_or("");
+
+    // Only recognize structural government or educational TLDs if requested;
+    // ZERO hardcoded domain names (no hardcoded Wikipedia, BBC, Reuters, etc.)
+    if host.ends_with(".gov") || host.contains(".gov.") || host.ends_with(".mil") {
+        return 3.0;
+    }
+    if host.ends_with(".edu") || host.contains(".edu.") || host.contains(".ac.") {
+        return 2.0;
+    }
+
+    0.0
+}
+
+pub async fn fetch_duckduckgo_results(
+    query: &str,
+    limit: usize,
+    timeframe: Option<&str>,
+) -> Vec<(String, String, String)> {
+    let df_param = timeframe.and_then(|tf| {
+        let lower = tf.to_lowercase();
+        match lower.as_str() {
+            "d" | "day" | "past_day" => Some("d"),
+            "w" | "week" | "past_week" => Some("w"),
+            "m" | "month" | "past_month" => Some("m"),
+            "y" | "year" | "past_year" => Some("y"),
+            _ => None,
+        }
+    });
 
     let q_ddg = query.to_string();
+    let df_clone = df_param.map(|s| s.to_string());
     let ddg_fut = async move {
+        let mut post_body = format!("q={}&kl=us-en", urlencoding::encode(&q_ddg));
+        if let Some(ref df) = df_clone {
+            post_body.push_str(&format!("&df={}", df));
+        }
+
+        // Primary: DuckDuckGo HTML endpoint with date filtering
         if let Ok(Ok(resp)) = tokio::time::timeout(
-            Duration::from_millis(4500),
+            Duration::from_millis(5000),
             HTTP_CLIENT.post("https://html.duckduckgo.com/html/")
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .form(&[("q", q_ddg.as_str()), ("b", ""), ("kl", "us-en")])
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Origin", "https://html.duckduckgo.com")
+                .header("Referer", "https://html.duckduckgo.com/")
+                .body(post_body.clone())
                 .send()
         ).await {
             if resp.status().is_success() {
                 if let Ok(html) = resp.text().await {
-                    let parsed = parse_duckduckgo_lite(&html, limit);
+                    let parsed = parse_duckduckgo_html(&html, limit * 2);
                     if !parsed.is_empty() {
                         return parsed;
                     }
@@ -388,16 +565,21 @@ pub async fn fetch_duckduckgo_results(query: &str, limit: usize) -> Vec<(String,
             }
         }
 
-        let lite_url = format!("https://lite.duckduckgo.com/lite/?q={}&kl=us-en", urlencoding::encode(&q_ddg));
+        // Resilient Fallback: DuckDuckGo Lite endpoint
         if let Ok(Ok(resp)) = tokio::time::timeout(
-            Duration::from_millis(4000),
-            HTTP_CLIENT.get(&lite_url)
+            Duration::from_millis(5000),
+            HTTP_CLIENT.post("https://lite.duckduckgo.com/lite/")
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Origin", "https://lite.duckduckgo.com")
+                .header("Referer", "https://lite.duckduckgo.com/")
+                .body(post_body)
                 .send()
         ).await {
             if resp.status().is_success() {
                 if let Ok(html) = resp.text().await {
-                    let parsed = parse_duckduckgo_lite(&html, limit);
+                    let parsed = parse_duckduckgo_lite(&html, limit * 2);
                     if !parsed.is_empty() {
                         return parsed;
                     }
@@ -411,7 +593,7 @@ pub async fn fetch_duckduckgo_results(query: &str, limit: usize) -> Vec<(String,
     let bing_fut = async move {
         let bing_url = format!("https://www.bing.com/search?q={}&count=20", urlencoding::encode(&q_bing));
         if let Ok(Ok(resp)) = tokio::time::timeout(
-            Duration::from_millis(4500),
+            Duration::from_millis(5000),
             HTTP_CLIENT.get(&bing_url)
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
                 .header("Accept-Language", "en-US,en;q=0.9")
@@ -444,7 +626,7 @@ pub async fn fetch_duckduckgo_results(query: &str, limit: usize) -> Vec<(String,
                                 if url.starts_with("http") && !url.contains("bing.com") && !url.contains("microsoft.com") && !seen.contains(&url) && !title.is_empty() {
                                     seen.insert(url.clone());
                                     results.push((title, url, snippet));
-                                    if results.len() >= limit { break; }
+                                    if results.len() >= limit * 2 { break; }
                                 }
                             }
                         }
@@ -456,22 +638,42 @@ pub async fn fetch_duckduckgo_results(query: &str, limit: usize) -> Vec<(String,
         Vec::new()
     };
 
-    let (wiki_res, ddg_res, bing_res) = tokio::join!(wiki_fut, ddg_fut, bing_fut);
+    let q_news = query.to_string();
+    let news_fut = async move {
+        fetch_google_news_rss(&q_news, limit).await
+    };
+
+    let (ddg_res, bing_res, news_res) = tokio::join!(ddg_fut, bing_fut, news_fut);
+
+    // Reciprocal Rank Fusion (RRF, k = 60) across search sources
+    let mut rrf_scores: std::collections::HashMap<String, f32> = std::collections::HashMap::new();
+    let mut item_meta: std::collections::HashMap<String, (String, String)> = std::collections::HashMap::new();
+
+    let engine_lists = vec![ddg_res, bing_res, news_res];
+    for list in engine_lists {
+        for (rank, (title, url, snippet)) in list.into_iter().enumerate() {
+            if url.is_empty() || title.is_empty() {
+                continue;
+            }
+            let score = 1.0 / (60.0 + rank as f32);
+            *rrf_scores.entry(url.clone()).or_insert(0.0) += score;
+            item_meta.entry(url.clone()).or_insert((title, snippet));
+        }
+    }
+
+    let mut ranked_candidates: Vec<(String, f32)> = rrf_scores.into_iter().collect();
+    ranked_candidates.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
     let mut combined = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-
-    for item in ddg_res.into_iter().chain(bing_res.into_iter()).chain(wiki_res.into_iter()) {
-        if !seen.contains(&item.1) && !item.0.is_empty() {
-            seen.insert(item.1.clone());
-            combined.push(item);
-            if combined.len() >= limit * 2 {
+    for (url, _score) in ranked_candidates {
+        if let Some((title, snippet)) = item_meta.remove(&url) {
+            combined.push((title, url, snippet));
+            if combined.len() >= limit * 3 {
                 break;
             }
         }
     }
 
-    combined.truncate(limit);
     combined
 }
 
@@ -524,7 +726,7 @@ pub async fn generate_search_queries_with_model(
         provider: prov,
         endpoint_override: None,
         model_id: model,
-        messages: vec![crate::llm::types::UnifiedMessage { role: "user".to_string(), content: serde_json::json!(planner_prompt) }],
+        messages: vec![crate::llm::types::UnifiedMessage::user(planner_prompt)],
         system_instruction: Some(
             "You are an expert Web Search Planner. Output ONLY valid JSON array of search query strings."
                 .to_string(),
@@ -549,6 +751,7 @@ pub async fn generate_search_queries_with_model(
         tool_choice: None,
         web_search_enabled: false,
         agent_mode: None,
+        grammar: None,
     };
 
     if let Ok(mut rx) = crate::llm::execute_any_stream(&app, &req).await {
@@ -637,7 +840,7 @@ Output ONLY a valid JSON object matching this exact schema:
         provider: prov,
         endpoint_override: None,
         model_id: model,
-        messages: vec![crate::llm::types::UnifiedMessage { role: "user".to_string(), content: serde_json::json!(planner_prompt) }],
+        messages: vec![crate::llm::types::UnifiedMessage::user(planner_prompt)],
         system_instruction: Some("Output ONLY valid JSON matching the requested schema.".to_string()),
         api_key: key,
         temperature: Some(0.1),
@@ -659,6 +862,7 @@ Output ONLY a valid JSON object matching this exact schema:
         tool_choice: None,
         web_search_enabled: false,
         agent_mode: None,
+        grammar: None,
     };
 
     if let Ok(mut rx) = crate::llm::execute_any_stream(&app, &req).await {
@@ -746,16 +950,27 @@ pub async fn search_web_command(
     num_results: Option<usize>,
     search_provider: Option<String>,
     api_key: Option<String>,
+    category: Option<String>,
+    include_domains: Option<Vec<String>>,
+    timeframe: Option<String>,
 ) -> Result<String, String> {
     match tokio::time::timeout(
-        Duration::from_secs(7),
-        search_web_internal(query, num_results, search_provider, api_key),
+        Duration::from_secs(18),
+        search_web_internal(
+            query,
+            num_results,
+            search_provider,
+            api_key,
+            category,
+            include_domains,
+            timeframe,
+        ),
     )
     .await
     {
         Ok(res) => res,
         Err(_) => {
-            tracing::warn!("[search_web_command] Overall search execution timed out after 7s");
+            tracing::warn!("[search_web_command] Overall search execution timed out after 18s");
             Ok("Web search timed out. Proceeding with conversation.".to_string())
         }
     }
@@ -766,25 +981,33 @@ async fn search_web_internal(
     num_results: Option<usize>,
     search_provider: Option<String>,
     api_key: Option<String>,
+    category: Option<String>,
+    include_domains: Option<Vec<String>>,
+    timeframe: Option<String>,
 ) -> Result<String, String> {
     let search_provider = search_provider.unwrap_or_else(|| "duckduckgo".to_string());
     let limit = num_results.unwrap_or(5);
     let cleaned_query = decontextualize_query(&query);
-    let intent = classify_query(&cleaned_query);
+    let mut intent = classify_query(&cleaned_query);
+
+    if let Some(ref cat) = category {
+        if cat.eq_ignore_ascii_case("news") {
+            intent.news_query = true;
+            intent.temporal = true;
+        }
+    }
+    if let Some(ref tf) = timeframe {
+        if !tf.eq_ignore_ascii_case("all") && !tf.is_empty() {
+            intent.temporal = true;
+        }
+    }
 
     if intent.skip_search {
         return Ok(String::new());
     }
 
-    let cache_ttl_secs: u64 = if intent.temporal { 30 } else { 120 };
-    let cache_key = format!("{}:{}:{}", search_provider, limit, cleaned_query.to_lowercase());
-    if let Some(cached) = SEARCH_CACHE.get(&cache_key) {
-        if cached.value().timestamp.elapsed().as_secs() < cache_ttl_secs {
-            return Ok(cached.value().content.clone());
-        }
-        drop(cached);
-        SEARCH_CACHE.remove(&cache_key);
-    }
+    // Always search fresh: do not return stale cached searches from previous queries
+    let cache_key = format!("{}:{}:{}:{:?}", search_provider, limit, cleaned_query.to_lowercase(), category);
 
     let mut tavily_failed = false;
     let mut tavily_result = String::new();
@@ -863,6 +1086,7 @@ async fn search_web_internal(
                                 80..=82 => "Rain showers",
                                 85 | 86 => "Snow showers",
                                 95..=99 => "Thunderstorm",
+                                870 => "Variable",
                                 _ => "Variable",
                             };
                             let time_of_day = if is_day == 1 { "daytime" } else { "nighttime" };
@@ -883,168 +1107,12 @@ async fn search_web_internal(
         }
     }
 
-    if let Some(ref arxiv_q) = intent.arxiv_query.clone() {
-        let arxiv_url = format!(
-            "http://export.arxiv.org/api/query?search_query=all:{}&start=0&max_results=3&sortBy=submittedDate&sortOrder=descending",
-            urlencoding::encode(arxiv_q)
-        );
-        if let Ok(Ok(resp)) = tokio::time::timeout(
-            Duration::from_secs(8),
-            HTTP_CLIENT.get(&arxiv_url).send()
-        ).await {
-            if let Ok(xml_text) = resp.text().await {
-                static ENTRY_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<entry>(.*?)</entry>").unwrap());
-                static ATITLE_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<title>(.*?)</title>").unwrap());
-                static SUMMARY_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<summary>(.*?)</summary>").unwrap());
-                static AID_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<id>(.*?)</id>").unwrap());
-                static PUBLISHED_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<published>(.*?)</published>").unwrap());
-
-                let mut arxiv_results: Vec<String> = Vec::new();
-                for entry_cap in ENTRY_RE.captures_iter(&xml_text) {
-                    let entry = entry_cap.get(1).map(|m| m.as_str()).unwrap_or("");
-                    let title = ATITLE_RE.captures(entry)
-                        .and_then(|c| c.get(1)).map(|m| m.as_str().trim().to_string())
-                        .unwrap_or_default();
-                    let summary = SUMMARY_RE.captures(entry)
-                        .and_then(|c| c.get(1)).map(|m| {
-                            let s = m.as_str().trim().replace('\n', " ");
-                            s.chars().take(1500).collect::<String>()
-                        })
-                        .unwrap_or_default();
-                    let id_url = AID_RE.captures(entry)
-                        .and_then(|c| c.get(1)).map(|m| m.as_str().trim().to_string())
-                        .unwrap_or_default();
-                    let published = PUBLISHED_RE.captures(entry)
-                        .and_then(|c| c.get(1)).map(|m| {
-                            let s = m.as_str().trim();
-                            s.get(..10).unwrap_or(s).to_string()
-                        })
-                        .unwrap_or_default();
-                    if !title.is_empty() && !summary.is_empty() {
-                        arxiv_results.push(format!(
-                            "[Source {}] {} ({})\nURL: {}\nContent: {}",
-                            arxiv_results.len() + 1, title, published, id_url, summary
-                        ));
-                    }
-                }
-                if !arxiv_results.is_empty() {
-                    let date_str = chrono::Utc::now().format("%Y-%m-%d %H:%M UTC").to_string();
-                    let result = format!(
-                        "⚡ REAL-TIME SEARCH RESULTS (retrieved: {}) — arXiv Research Papers:\n\n{}",
-                        date_str, arxiv_results.join("\n\n")
-                    );
-                    SEARCH_CACHE.insert(cache_key, CachedSearchResult { content: result.clone(), timestamp: std::time::Instant::now() });
-                    return Ok(result);
-                }
-            }
+    let wiki_fut = {
+        let q = cleaned_query.clone();
+        async move {
+            fetch_wikipedia_summary(&q).await
         }
-    }
-
-    if let Some(ref gh_q) = intent.github_query.clone() {
-        let gh_url = format!(
-            "https://api.github.com/search/repositories?q={}&sort=stars&order=desc&per_page=4",
-            urlencoding::encode(gh_q)
-        );
-        if let Ok(Ok(resp)) = tokio::time::timeout(
-            Duration::from_secs(6),
-            HTTP_CLIENT.get(&gh_url)
-                .header("Accept", "application/vnd.github+json")
-                .header("X-GitHub-Api-Version", "2022-11-28")
-                .send()
-        ).await {
-            if resp.status().is_success() {
-                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                    if let Some(items) = json["items"].as_array() {
-                        let mut gh_results: Vec<String> = Vec::new();
-                        for (idx, repo) in items.iter().take(4).enumerate() {
-                            let name = repo["full_name"].as_str().unwrap_or("").to_string();
-                            let desc = repo["description"].as_str().unwrap_or("No description").to_string();
-                            let stars = repo["stargazers_count"].as_i64().unwrap_or(0);
-                            let url = repo["html_url"].as_str().unwrap_or("").to_string();
-                            let lang = repo["language"].as_str().unwrap_or("Unknown").to_string();
-                            let updated = repo["updated_at"].as_str().unwrap_or("").get(..10).unwrap_or("").to_string();
-                            if !name.is_empty() {
-                                gh_results.push(format!(
-                                    "[Source {}] {} ⭐ {} stars | {} | Updated: {}\nURL: {}\nContent: {}",
-                                    idx + 1, name, stars, lang, updated, url, desc
-                                ));
-                            }
-                        }
-                        if !gh_results.is_empty() {
-                            let date_str = chrono::Utc::now().format("%Y-%m-%d %H:%M UTC").to_string();
-                            let result = format!(
-                                "⚡ REAL-TIME SEARCH RESULTS (retrieved: {}) — GitHub Repositories:\n\n{}",
-                                date_str, gh_results.join("\n\n")
-                            );
-                            SEARCH_CACHE.insert(cache_key, CachedSearchResult { content: result.clone(), timestamp: std::time::Instant::now() });
-                            return Ok(result);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if intent.news_query {
-        let gdelt_url = format!(
-            "https://api.gdeltproject.org/api/v2/doc/doc?query={}%20sourcelang:eng&mode=artlist&format=json&maxrecords=5&timespan=24H",
-            urlencoding::encode(&cleaned_query)
-        );
-        if let Ok(Ok(resp)) = tokio::time::timeout(
-            Duration::from_secs(8),
-            HTTP_CLIENT.get(&gdelt_url).send()
-        ).await {
-            if let Ok(json) = resp.json::<serde_json::Value>().await {
-                if let Some(articles) = json["articles"].as_array() {
-                    let top_articles: Vec<(String, String, String, String)> = articles
-                        .iter()
-                        .take(5)
-                        .filter_map(|a| {
-                            let title = a["title"].as_str()?.to_string();
-                            let url = a["url"].as_str()?.to_string();
-                            if title.is_empty() || url.is_empty() { return None; }
-                            let seen_date = a["seendate"].as_str().unwrap_or("").to_string();
-                            let domain = a["domain"].as_str().unwrap_or("").to_string();
-                            Some((title, url, seen_date, domain))
-                        })
-                        .collect();
-
-                    let fetch_futs: Vec<_> = top_articles.iter().take(3).map(|(_, url, _, _)| {
-                        let u = url.clone();
-                        async move { fetch_page_content(&u, 2000).await }
-                    }).collect();
-                    let fetched_bodies = futures_util::future::join_all(fetch_futs).await;
-
-                    let mut news_results: Vec<String> = Vec::new();
-                    for (idx, (title, url, seen_date, domain)) in top_articles.iter().enumerate() {
-                        let content = if idx < fetched_bodies.len() {
-                            fetched_bodies[idx].clone().unwrap_or_default()
-                        } else {
-                            String::new()
-                        };
-                        let content_field = if content.is_empty() {
-                            format!("Source: {} ({})", domain, seen_date)
-                        } else {
-                            content
-                        };
-                        news_results.push(format!(
-                            "[Source {}] {} — {} ({})\nURL: {}\nContent: {}",
-                            idx + 1, title, domain, seen_date, url, content_field
-                        ));
-                    }
-                    if !news_results.is_empty() {
-                        let date_str = chrono::Utc::now().format("%Y-%m-%d %H:%M UTC").to_string();
-                        let result = format!(
-                            "⚡ REAL-TIME SEARCH RESULTS (retrieved: {}) — Live News (last 24h):\n\n{}",
-                            date_str, news_results.join("\n\n")
-                        );
-                        SEARCH_CACHE.insert(cache_key, CachedSearchResult { content: result.clone(), timestamp: std::time::Instant::now() });
-                        return Ok(result);
-                    }
-                }
-            }
-        }
-    }
+    };
 
     let ddg_instant_fut = {
         let q = cleaned_query.clone();
@@ -1066,13 +1134,14 @@ async fn search_web_internal(
 
     let ddg_html_fut = {
         let q = cleaned_query.clone();
-        let candidate_limit = (limit * 2).max(30);
+        let candidate_limit = (limit * 3).max(30);
+        let tf_str = timeframe.clone();
         async move {
-            fetch_duckduckgo_results(&q, candidate_limit).await
+            fetch_duckduckgo_results(&q, candidate_limit, tf_str.as_deref()).await
         }
     };
 
-    let (ddg_results, instant_answer) = tokio::join!(ddg_html_fut, ddg_instant_fut);
+    let (ddg_results, instant_answer, wiki_answer) = tokio::join!(ddg_html_fut, ddg_instant_fut, wiki_fut);
     let mut parsed_items = ddg_results;
 
     if let Some((heading, abs_url, abs_text)) = instant_answer {
@@ -1084,22 +1153,11 @@ async fn search_web_internal(
         }
     }
 
-    if parsed_items.is_empty() {
-        let wiki_url = format!(
-            "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&format=json&utf8=1",
-            urlencoding::encode(&cleaned_query)
-        );
-        if let Ok(Ok(resp)) = tokio::time::timeout(Duration::from_millis(800), HTTP_CLIENT.get(&wiki_url).send()).await {
-            if let Ok(json) = resp.json::<serde_json::Value>().await {
-                if let Some(arr) = json["query"]["search"].as_array() {
-                    static TAG_RE2: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"<[^>]*>").unwrap());
-                    for item in arr.iter().take(limit) {
-                        let title = item["title"].as_str().unwrap_or("").to_string();
-                        let snippet = TAG_RE2.replace_all(item["snippet"].as_str().unwrap_or(""), "").to_string();
-                        let url = format!("https://en.wikipedia.org/wiki/{}", urlencoding::encode(&title));
-                        if !title.is_empty() { parsed_items.push((title, url, snippet)); }
-                    }
-                }
+    if let Some((w_title, w_url, w_extract)) = wiki_answer {
+        if !w_title.is_empty() && !w_extract.is_empty() {
+            let url_not_dup = !parsed_items.iter().any(|(_, u, _)| u == &w_url);
+            if url_not_dup {
+                parsed_items.insert(0, (w_title, w_url, w_extract));
             }
         }
     }
@@ -1127,13 +1185,53 @@ async fn search_web_internal(
             format!("WEB SEARCH RESULTS (retrieved: {}):\n\n", date_str)
         };
 
-        let mut seen_domains = std::collections::HashSet::new();
-        let mut candidate_sources: Vec<(String, String, String)> = Vec::new();
+        // Score candidates purely by natural search engine rank position + BM25 relevance
+        // Zero hardcoded domain name whitelists or artificial favoritism
+        let mut scored_candidates: Vec<(f32, String, String, String)> = Vec::new();
 
-        for (title, page_url, snippet) in parsed_items {
+        for (rank_idx, (title, page_url, snippet)) in parsed_items.into_iter().enumerate() {
             if AD_DOMAINS.iter().any(|d| page_url.contains(d)) {
                 continue;
             }
+
+            let clean_snip = SPONSORED_PREFIX_RE
+                .replace(&snippet, "")
+                .chars()
+                .take(2000)
+                .collect::<String>();
+            if clean_snip.trim().len() < 15 {
+                continue;
+            }
+
+            let position_bonus = (6.0 - (rank_idx as f32 * 0.3)).max(0.0);
+            let mut score = bm25_score(&cleaned_query, &format!("{} {}", title, clean_snip)) * 10.0 + position_bonus;
+            score += calculate_domain_authority_score(&page_url);
+
+            if let Some(ref domains) = include_domains {
+                let lower_url = page_url.to_lowercase();
+                if domains.iter().any(|d| lower_url.contains(&d.to_lowercase())) {
+                    score += 25.0;
+                }
+            }
+
+            if let Some(ref cat) = category {
+                if cat.eq_ignore_ascii_case("official") && calculate_domain_authority_score(&page_url) > 0.0 {
+                    score += 10.0;
+                } else if cat.eq_ignore_ascii_case("news") && clean_snip.contains("Published:") {
+                    score += 10.0;
+                }
+            }
+
+            scored_candidates.push((score, title, page_url, clean_snip));
+        }
+
+        // Rank highest relevance + search rank candidates first
+        scored_candidates.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+        let mut seen_domains = std::collections::HashSet::new();
+        let mut candidate_sources: Vec<(String, String, String)> = Vec::new();
+
+        for (_score, title, page_url, snippet) in scored_candidates {
             let domain = page_url
                 .split("://")
                 .nth(1)
@@ -1143,66 +1241,63 @@ async fn search_web_internal(
                 .unwrap_or("")
                 .to_string();
             if !domain.is_empty() && seen_domains.insert(domain) {
-                let clean_snip = SPONSORED_PREFIX_RE
-                    .replace(&snippet, "")
-                    .chars()
-                    .take(1500)
-                    .collect::<String>();
-                if clean_snip.trim().len() > 20 {
-                    candidate_sources.push((title, page_url, clean_snip));
-                }
+                candidate_sources.push((title, page_url, snippet));
             }
             if candidate_sources.len() >= limit {
                 break;
             }
         }
 
-        // Concurrently deep-scrape top 4 candidate websites into clean Markdown (up to 8,000 chars each)
-        let scrape_futs = candidate_sources.iter().take(4).map(|(_, url, _)| {
+        // Concurrently deep-scrape all top candidate websites into rich, clean Markdown (up to 20,000 chars each)
+        // 7000ms timeout per page allows rich webpage contents to be completely retrieved without aborting
+        let scrape_limit = limit.min(candidate_sources.len());
+        let scrape_futs = candidate_sources.iter().take(scrape_limit).map(|(_, url, _)| {
             let u = url.clone();
             async move {
-                fetch_page_content(&u, 8000).await
+                tokio::time::timeout(Duration::from_millis(7000), fetch_page_content(&u, 20000))
+                    .await
+                    .ok()
+                    .flatten()
             }
         });
 
-        let wants_media = {
-            let lower = cleaned_query.to_lowercase();
-            lower.contains("image")
-                || lower.contains("photo")
-                || lower.contains("picture")
-                || lower.contains("video")
-                || lower.contains("watch")
-                || lower.contains("youtube")
-                || lower.contains("wallpaper")
-        };
-
-        let (scraped_docs, verified_images, verified_videos) = if wants_media {
-            let images_fut = {
-                let q = cleaned_query.clone();
-                async move {
+        let images_fut = {
+            let q = cleaned_query.clone();
+            let wants_images = {
+                let lq = q.to_lowercase();
+                lq.contains("image") || lq.contains("photo") || lq.contains("picture") || lq.contains("wallpaper")
+            };
+            async move {
+                if wants_images {
                     tokio::time::timeout(Duration::from_secs(3), execute_duckduckgo_image_search(&q, 4))
                         .await
                         .unwrap_or_default()
+                } else {
+                    Vec::new()
                 }
+            }
+        };
+        let videos_fut = {
+            let q = cleaned_query.clone();
+            let wants_video = {
+                let lq = q.to_lowercase();
+                lq.contains("video") || lq.contains("youtube")
             };
-            let videos_fut = {
-                let q = cleaned_query.clone();
-                async move {
-                    tokio::time::timeout(Duration::from_secs(3), execute_duckduckgo_video_search(&q, 3))
+            async move {
+                if wants_video {
+                    tokio::time::timeout(Duration::from_secs(3), execute_duckduckgo_video_search(&q, 2))
                         .await
                         .unwrap_or_default()
+                } else {
+                    Vec::new()
                 }
-            };
-            let (docs, imgs, vids) = tokio::join!(
-                futures::future::join_all(scrape_futs),
-                images_fut,
-                videos_fut,
-            );
-            (docs, imgs, vids)
-        } else {
-            let docs = futures::future::join_all(scrape_futs).await;
-            (docs, Vec::new(), Vec::new())
+            }
         };
+        let (scraped_docs, verified_images, verified_videos) = tokio::join!(
+            futures::future::join_all(scrape_futs),
+            images_fut,
+            videos_fut,
+        );
 
         let mut sources_text_vec = Vec::new();
         for (i, (title, page_url, snippet)) in candidate_sources.into_iter().enumerate() {
@@ -1231,31 +1326,6 @@ async fn search_web_internal(
             }
         }
 
-        let mut media_sections = Vec::new();
-
-        if !verified_images.is_empty() {
-            let mut img_lines = Vec::new();
-            img_lines.push("### [VERIFIED DUCKDUCKGO WEB IMAGES]".to_string());
-            img_lines.push("(Naturally embed relevant verified images using `![Descriptive Caption](url)` and explain in detail what the image illustrates):\n".to_string());
-            for img in &verified_images {
-                img_lines.push(format!("- ![{}]({}) — {} ({})", img.title, img.url, img.title, img.source));
-            }
-            media_sections.push(img_lines.join("\n"));
-        }
-
-        if !verified_videos.is_empty() {
-            let mut vid_lines = Vec::new();
-            vid_lines.push("### [VERIFIED YOUTUBE EXPLANATION VIDEOS]".to_string());
-            vid_lines.push("(Reference relevant verified videos using markdown previews or watch links):\n".to_string());
-            for vid in &verified_videos {
-                vid_lines.push(format!(
-                    "- [![{}]({})]({}) — **{}** by {} ({})",
-                    vid.title, vid.thumbnail_url, vid.url, vid.title, vid.uploader, vid.duration
-                ));
-            }
-            media_sections.push(vid_lines.join("\n"));
-        }
-
         let media_json_block = if !verified_images.is_empty() || !verified_videos.is_empty() {
             let payload = serde_json::json!({
                 "images": verified_images,
@@ -1267,20 +1337,9 @@ async fn search_web_internal(
         };
 
         let sources_text = sources_text_vec.join("\n\n---\n\n");
-        let media_text = if !media_sections.is_empty() {
-            format!("\n\n---\n\n{}", media_sections.join("\n\n---\n\n"))
-        } else {
-            String::new()
-        };
 
-        format!("{}{}{}{}", temporal_marker, sources_text, media_text, media_json_block)
+        format!("{}{}{}", temporal_marker, sources_text, media_json_block)
     };
 
-    if !result.is_empty() && !result.starts_with("No web search") {
-        SEARCH_CACHE.insert(cache_key, CachedSearchResult {
-            content: result.clone(),
-            timestamp: std::time::Instant::now(),
-        });
-    }
     Ok(result)
 }

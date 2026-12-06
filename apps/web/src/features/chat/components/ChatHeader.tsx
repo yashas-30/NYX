@@ -3,15 +3,25 @@
  * @description Floating model selector and sidebar toggle for the chat view.
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { PanelLeftOpen, PanelLeftClose, Bot, ChevronDown } from 'lucide-react';
+import {
+  PanelLeftOpen,
+  PanelLeftClose,
+  ChevronDown,
+  Brain,
+  GitBranch,
+  Share2,
+  Download,
+} from 'lucide-react';
 import { toast } from '@src/shared/components/ui/sonner';
-import { useNyxStore } from '@src/shared/store/useNyxStore';
+import { useNyxStore } from '@src/stores/useNyxStore';
 import { ModelSelector } from '@src/features/model-registry/ui/ModelSelector';
 import { ModelInfo } from '@src/types';
-import { useModelStore } from '@src/core/stores/useModelStore';
-import { ProviderIcon, inferProviderFromId } from '@src/shared/components/ui/ProviderIcon';
+import { useModelStore } from '@src/stores/useModelStore';
+import { useAppStore } from '@src/stores/useAppStore';
+import { inferProviderFromId } from '@src/shared/components/ui/ProviderIcon';
+import { isLocalModel, detectProvider } from '@src/infrastructure/utils/provider';
 
 export type { ModelInfo };
 
@@ -68,10 +78,35 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   onModelSelect,
   providerStatuses,
   gatewayUrls,
+  onExportChat,
+  onShareChat,
+  onToggleMemory,
+  onOpenBranchManager,
+  isNewChat = false,
 }) => {
   const [showCloudSelector, setShowCloudSelector] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [modelSearch, setModelSearch] = useState('');
   const [selectedProvider, setSelectedProvider] = useState<string>('gemini');
+
+  useEffect(() => {
+    if (!showExportMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setShowExportMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowExportMenu(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showExportMenu]);
 
   const cloudModelId = useNyxStore((s) => s.cloudModelId);
   const localModelId = useNyxStore((s) => s.localModelId);
@@ -108,7 +143,11 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     if (currentModel?.provider) return currentModel.provider;
     if (effectiveModelId) {
       if (localLibraryModels?.some((m) => m.id === effectiveModelId)) return 'nyx-native';
-      return inferProviderFromId(effectiveModelId);
+      try {
+        return detectProvider(effectiveModelId);
+      } catch {
+        return inferProviderFromId(effectiveModelId);
+      }
     }
     return undefined;
   }, [localModelId, effectiveModelId, currentModel, localLibraryModels]);
@@ -121,34 +160,24 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   }, [cloudModelId, localModelId, setLocalModelId]);
 
   return (
-    <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5 select-none pointer-events-auto">
-      {onToggleSidebar && (
-        <motion.button
-          whileTap={!isCodePanelOpen ? { scale: 0.95 } : undefined}
-          onClick={!isCodePanelOpen ? onToggleSidebar : undefined}
-          disabled={isCodePanelOpen}
-          className={`w-8 h-8 flex items-center justify-center rounded-lg bg-background/80 hover:bg-muted/80 backdrop-blur-md border border-border/40 transition-all shadow-sm shrink-0 ${
-            isCodePanelOpen
-              ? 'opacity-35 cursor-not-allowed text-muted-foreground/60'
-              : 'text-muted-foreground hover:text-foreground cursor-pointer'
-          }`}
-          title={
-            isCodePanelOpen
-              ? 'Sidebar is locked while code panel is open'
-              : sidebarOpen
-                ? 'Close sidebar'
-                : 'Open sidebar'
-          }
+    <div className="absolute top-3 left-3 z-30 flex items-center gap-1 select-none pointer-events-auto">
+      {onToggleSidebar && !sidebarOpen && (
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-label="Open sidebar"
+          className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-muted/70 transition-colors shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+          title="Open sidebar"
         >
-          {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-        </motion.button>
+          <PanelLeftOpen size={15} />
+        </button>
       )}
 
-      {/* Floating Model Selector Trigger */}
+      {/* Minimalist Model Selector Trigger */}
       <div className="relative">
-        <motion.button
-          whileTap={{ scale: 0.97 }}
+        <button
           type="button"
+          data-model-selector-trigger="true"
           onClick={(e) => {
             e.stopPropagation();
             if (!showCloudSelector && activeProvider) {
@@ -158,29 +187,22 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           }}
           disabled={isLoading}
           title={activeModelName ? `Model: ${activeModelName}` : 'Select AI Generation Model'}
-          className={`h-8 px-2.5 flex items-center gap-2 rounded-lg backdrop-blur-md border transition-all cursor-pointer shadow-sm max-w-[220px] sm:max-w-[300px] select-none ${
+          className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md transition-colors cursor-pointer max-w-[220px] sm:max-w-[300px] select-none ${
             showCloudSelector
-              ? 'bg-muted border-primary/50 text-foreground'
-              : 'bg-background/80 hover:bg-muted/80 border-border/40 text-muted-foreground hover:text-foreground'
+              ? 'bg-muted text-foreground'
+              : 'hover:bg-muted/70 text-foreground/90 hover:text-foreground'
           } ${isLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          <div className="shrink-0 flex items-center justify-center">
-            {activeProvider ? (
-              <ProviderIcon provider={activeProvider} size={14} className="shrink-0" />
-            ) : (
-              <Bot className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-            )}
-          </div>
-          <span className="text-xs font-medium text-foreground truncate max-w-[130px] sm:max-w-[200px]">
+          <span className="text-xs font-medium text-foreground truncate max-w-[160px] sm:max-w-[240px]">
             {activeModelName}
           </span>
           <ChevronDown
-            size={12}
-            className={`text-muted-foreground transition-transform duration-200 shrink-0 ${
+            size={13}
+            className={`text-muted-foreground transition-transform duration-150 shrink-0 ${
               showCloudSelector ? 'rotate-180 text-foreground' : ''
             }`}
           />
-        </motion.button>
+        </button>
 
         <AnimatePresence>
           {showCloudSelector && (
@@ -191,11 +213,13 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
               searchTerm={modelSearch}
               onProviderChange={setSelectedProvider}
               onSearchChange={setModelSearch}
-              onSelect={(id) => {
+              onSelect={(id, provider) => {
+                const matched =
+                  allModels?.find((m) => m.id === id && (!provider || m.provider === provider)) ||
+                  localLibraryModels?.find((m) => m.id === id) ||
+                  allModels?.find((m) => m.id === id);
                 const isLocal =
-                  id &&
-                  (localLibraryModels?.some((m) => m.id === id) ||
-                    allModels?.find((m) => m.id === id)?.provider === 'nyx-native');
+                  matched?.provider === 'nyx-native' || (Boolean(id) && isLocalModel(id));
                 if (isLocal) {
                   setLocalModelId(id);
                   setCloudModelId(null);
@@ -203,6 +227,11 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
                   setCloudModelId(id);
                   setLocalModelId(null);
                 }
+                if (matched) {
+                  useNyxStore.getState().setCurrentModel(matched);
+                  useAppStore.getState().setSelectedModel(matched);
+                }
+                useModelStore.getState().setModel('chat', id);
                 if (onModelSelect && id) onModelSelect(id);
                 setShowCloudSelector(false);
                 setModelSearch('');
@@ -222,6 +251,94 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           )}
         </AnimatePresence>
       </div>
+
+      {/* Action Buttons: Memory Bank + Branching Tree + Share + Export */}
+      {onToggleMemory && (
+        <button
+          type="button"
+          onClick={onToggleMemory}
+          title="Memory Bank"
+          aria-label="Memory Bank"
+          className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-muted/70 text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+        >
+          <Brain size={15} />
+        </button>
+      )}
+
+      {onOpenBranchManager && (
+        <button
+          type="button"
+          onClick={onOpenBranchManager}
+          title="Conversation Branches"
+          aria-label="Conversation Branches"
+          className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-muted/70 text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+        >
+          <GitBranch size={15} />
+        </button>
+      )}
+
+      {!isNewChat && onShareChat && (
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              const url = await onShareChat();
+              if (url) {
+                await navigator.clipboard.writeText(url);
+                toast.success('Share link copied to clipboard!');
+              }
+            } catch (e: any) {
+              toast.error(e?.message || 'Failed to generate share link');
+            }
+          }}
+          title="Share Conversation"
+          aria-label="Share Conversation"
+          className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-muted/70 text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+        >
+          <Share2 size={15} />
+        </button>
+      )}
+
+      {!isNewChat && onExportChat && (
+        <div ref={exportMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setShowExportMenu((v) => !v)}
+            aria-label="Export conversation"
+            aria-expanded={showExportMenu}
+            title="Export Conversation"
+            className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-muted/70 text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+          >
+            <Download size={15} />
+          </button>
+
+          <AnimatePresence>
+            {showExportMenu && (
+              <motion.div
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 5 }}
+                className="absolute top-full mt-1.5 left-0 w-36 bg-popover border border-border rounded-lg shadow-xl py-1 z-50 flex flex-col"
+              >
+                {(['markdown', 'json', 'html', 'txt'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => {
+                      onExportChat(fmt);
+                      setShowExportMenu(false);
+                      toast.success(`Exported as .${fmt === 'markdown' ? 'md' : fmt}`);
+                    }}
+                    className="px-3 py-1.5 text-xs text-left text-muted-foreground hover:text-foreground hover:bg-muted transition-colors uppercase font-mono cursor-pointer"
+                  >
+                    .{fmt === 'markdown' ? 'md' : fmt}
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 };

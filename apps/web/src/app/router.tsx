@@ -3,14 +3,14 @@
  * @description Instant view router for NYX with pre-loaded routes and sub-50ms KeepAlive tab switching.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { ErrorBoundary } from '@src/shared/components/ErrorBoundary';
 
-import ChatView from '@src/views/ChatView';
-import ModelRegistryView from '@src/views/ModelRegistryView';
-import SettingsView from '@src/views/SettingsView';
-import OpenCodeView from '@src/views/OpenCodeView';
+import { ChatPage } from '@src/features/chat';
+import { ModelRegistryView } from '@src/features/model-registry';
+import { SettingsView } from '@src/features/settings';
+import { OpenCodeView } from '@src/features/opencode';
 
 export interface ModelSettings {
   temperature?: number;
@@ -62,9 +62,11 @@ function KeepAlive({
 }) {
   const [hasMounted, setHasMounted] = useState(active);
 
-  if (active && !hasMounted) {
-    setHasMounted(true);
-  }
+  useEffect(() => {
+    if (active && !hasMounted) {
+      setHasMounted(true);
+    }
+  }, [active, hasMounted]);
 
   if (!hasMounted && !active) return null;
 
@@ -98,7 +100,7 @@ export function AppRouter({
   return (
     <>
       <KeepAlive active={activeMode === 'chat'} name="ChatPage">
-        <ChatView
+        <ChatPage
           allModels={allModels}
           apiKeys={apiKeys}
           trackUsage={trackUsage}
@@ -127,7 +129,7 @@ export function AppRouter({
       </KeepAlive>
 
       <KeepAlive active={activeMode === 'opencode'} name="OpenCodePage">
-        <OpenCodeView />
+        <OpenCodeView sidebarOpen={sidebarOpen} />
       </KeepAlive>
 
       <KeepAlive active={activeMode === 'settings'} name="SettingsPage">

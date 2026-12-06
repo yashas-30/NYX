@@ -1,58 +1,194 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { invoke, Channel, convertFileSrc } from '@tauri-apps/api/core';
-import { emit, listen } from '@tauri-apps/api/event';
+import { emit } from '@tauri-apps/api/event';
 import { toast } from '@src/shared/components/ui/sonner';
-import { ChatMessage } from '@nyx/shared';
-import { useNyxStore } from '@src/shared/store/useNyxStore';
-import { useModelStore } from '@src/core/stores/useModelStore';
-import { useUsageStore } from '@src/core/stores/useUsageStore';
+import { ChatMessage, ChatArtifact } from '@nyx/shared';
+import { useNyxStore } from '@src/stores/useNyxStore';
+import { useModelStore } from '@src/stores/useModelStore';
+import { useUsageStore } from '@src/stores/useUsageStore';
 import { useAppStore } from '@src/stores/useAppStore';
-import { useSettingsStore } from '@src/stores/useSettingsStore';
 import {
   detectProvider,
   getEffectiveApiKey,
   getModelCapabilities,
   isReasoningModel,
 } from '@src/infrastructure/utils/provider';
-import { estimateContextTokens, compactHistoryAsync } from '@src/infrastructure/utils/compaction';
-import { AIService } from '@src/features/ai/services/ai.service';
+import { estimateContextTokens } from '@src/infrastructure/utils/compaction';
 import {
   StreamFluffFilter,
-  stripResponsePreamble,
   extractThinkingAndContent,
 } from '../utils/streamFilter';
 import {
-  ChatContext,
   PromptCategory,
   isDiagramPrompt,
+  isPresentationPrompt,
   isWebSearchPrompt,
   detectPromptCategory,
   isCodePrompt,
+  isVideoPrompt,
+  isImagePrompt,
+  detectMediaCardinality,
+  shouldAutoTriggerWebSearch,
+  isFoundationalOrTimelessQuery,
+  isDeicticOrPronounQuery,
 } from '@src/core/prompts';
-import { TOOL_REGISTRY, toolExecutor } from '@src/infrastructure/services/toolSystem';
+import { checkInternetAccess, isDeviceOnlineSync } from '@src/core/services/networkConnectivity';
+import { TOOL_REGISTRY, toolExecutor, parseSlidevMarkdown } from '@src/tools';
 import { applySearchReplace } from '../utils/searchReplace';
-import { ChatArtifact } from '@nyx/shared';
+import { cleanAndExtractSvg } from '@src/features/diagrams';
 import { isModelLoaded, findLocalModelDef } from '@src/shared/hooks/useLocalModels';
-import { AgentActivityItem } from '@src/features/chat/components/MessageBubble/AgentActivityTracker';
-import { searchTopicImages } from '@src/core/services/mediaEngine';
+import {
+  searchTopicVideos,
+  searchGroupOrIndividualImages,
+} from '@src/core/services/mediaEngine';
 import { distillSearchQuery } from '@src/shared/querySynthesizer';
+import { DebugLogger } from '@src/core/utils/DebugLogger';
+import { enrichPipelineSystemInstruction, filterPipelineTools } from './pipelineDirectives';
+import { executeAutonomousResearch } from '../services/autonomousResearchEngine';
 
 // ── Module-level helpers ──────────────────────────────────────────────────────
 
 function resolveSupportsVision(modelId: string, modelState: any): boolean {
   const localModelDef = findLocalModelDef(modelId, modelState?.localLibraryModels);
   if (localModelDef) {
-    if (localModelDef.capabilities?.vision !== undefined) {
-      return !!localModelDef.capabilities.vision;
-    }
     if (localModelDef.supports_vision !== undefined) {
       return !!localModelDef.supports_vision;
     }
     if (localModelDef.has_mmproj !== undefined) {
       return !!localModelDef.has_mmproj;
     }
+    if (localModelDef.capabilities?.vision !== undefined) {
+      return !!localModelDef.capabilities.vision;
+    }
+  }
+  const idLower = (modelId || '').toLowerCase();
+  if (
+    idLower.includes('-vl') ||
+    idLower.includes('_vl') ||
+    idLower.includes('vision') ||
+    idLower.includes('llava') ||
+    idLower.includes('minicpm-v') ||
+    idLower.includes('internvl') ||
+    idLower.includes('pixtral') ||
+    idLower.includes('glm-4v')
+  ) {
+    return true;
   }
   return !!getModelCapabilities(modelId).supportsVision;
+}
+
+export function deduplicateMediaImages<T extends { url?: string }>(
+  existing: T[] = [],
+  incoming: T[] = []
+): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+
+  const add = (img: T) => {
+    if (!img?.url || typeof img.url !== 'string') return;
+    try {
+      const u = new URL(img.url);
+      const key = `${u.origin}${u.pathname}`.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(img);
+      }
+    } catch {
+      const key = img.url.toLowerCase().trim();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(img);
+      }
+    }
+  };
+
+  existing.forEach(add);
+  incoming.forEach(add);
+  return result;
+}
+
+export function deduplicateMediaVideos<T extends { url?: string }>(
+  existing: T[] = [],
+  incoming: T[] = []
+): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+
+  const add = (vid: T) => {
+    if (!vid?.url || typeof vid.url !== 'string') return;
+    const match = vid.url.match(
+      /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/i
+    );
+    const key = match ? `yt:${match[1].toLowerCase()}` : vid.url.toLowerCase().trim();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(vid);
+    }
+  };
+
+  existing.forEach(add);
+  incoming.forEach(add);
+  return result;
+}
+
+export function parseVideoDuration(duration: unknown): number | undefined {
+  if (typeof duration === 'number') {
+    return isNaN(duration) ? undefined : duration;
+  }
+  if (typeof duration === 'string') {
+    const parts = duration.split(':').map((p) => parseFloat(p.trim()));
+    if (parts.length >= 2 && parts.every((p) => !isNaN(p))) {
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+    }
+    const num = parseFloat(duration);
+    return isNaN(num) ? undefined : num;
+  }
+  return undefined;
+}
+
+export interface DeepResearchOutput {
+  context: string;
+  citations: string[];
+  tier1Queries: string[];
+  tier2Queries: string[];
+  discrepancies?: string[];
+  stats?: {
+    scannedCount: number;
+    scrapedCount: number;
+    characterCount: number;
+  };
+}
+
+export async function executeDeepResearch(
+  prompt: string,
+  modelId: string,
+  provider: string,
+  apiKey: string,
+  searchProvider: string,
+  onStep?: (status: string) => void,
+  signal?: AbortSignal
+): Promise<DeepResearchOutput> {
+  const result = await executeAutonomousResearch({
+    prompt,
+    modelId,
+    provider,
+    apiKey,
+    searchProvider,
+    maxVectors: 4,
+    numResultsPerVector: 4,
+    onStep: (status) => onStep?.(status),
+    signal,
+  });
+
+  return {
+    context: result.context,
+    citations: result.citations,
+    tier1Queries: result.tier1Queries,
+    tier2Queries: result.tier2Queries,
+    discrepancies: result.discrepancies,
+    stats: result.stats,
+  };
 }
 
 /**
@@ -112,19 +248,254 @@ export function isExplicitImageGenerationRequest(prompt: string): boolean {
 }
 
 /**
- * Zero-copy lightweight URL normalizer for media URLs.
- * Avoids storing gigabyte-sized base64 strings in Zustand/React memory.
+ * Lightweight message normalizer that preserves clean CDN image and video URLs.
  */
-export async function ensureOfflineImage(url: string): Promise<string> {
-  return url || '';
+export function inlineOfflineImagesInMessage(msg: ChatMessage): ChatMessage {
+  return msg;
 }
 
-/**
- * Lightweight message normalizer that preserves clean CDN image and video URLs
- * without allocating massive Base64 strings on the V8 heap.
- */
-export async function inlineOfflineImagesInMessage(msg: ChatMessage): Promise<ChatMessage> {
-  return msg;
+export interface ProcessArtifactsAndToolsResult {
+  artifacts: ChatArtifact[];
+  toolCalls?: NonNullable<ChatMessage['toolCalls']>;
+  diagramCode: string;
+}
+
+export function processPipelineArtifactsAndTools(params: {
+  content: string;
+  prompt: string;
+  isPresentationTarget: boolean;
+  webSearchResults?: string;
+  contextInjection?: string;
+  existingArtifacts?: ChatArtifact[];
+  toolCalls?: NonNullable<ChatMessage['toolCalls']>;
+  history: ChatMessage[];
+}): ProcessArtifactsAndToolsResult {
+  const {
+    content,
+    prompt,
+    isPresentationTarget,
+    webSearchResults,
+    contextInjection,
+    existingArtifacts = [],
+    toolCalls,
+    history,
+  } = params;
+
+  let msgArtifacts = [...existingArtifacts];
+
+  // 1. Diagram Artifact Extraction — diagram-design / SVG
+  let diagramCode = '';
+  const extractedSvgFromContent = cleanAndExtractSvg(content);
+  if (extractedSvgFromContent && /<svg\b/i.test(extractedSvgFromContent)) {
+    diagramCode = extractedSvgFromContent;
+  }
+
+  if (diagramCode && !msgArtifacts.some((a) => a.type === 'diagram')) {
+    const cleanTitle = (prompt || 'Visual Graphic')
+      .replace(
+        /(?:generate|create|make|build|draw|plot|show|give\s+me|a\s+diagram\s+for|diagram\s+of|diagram\s+for|a\s+graph\s+for|graph\s+of|graph\s+for|chart\s+for|chart\s+of)/gi,
+        ''
+      )
+      .replace(/\b(?:diagram|flowchart|architecture|system|graph|chart|plot)\b/gi, '')
+      .trim();
+    const diagramTitle = cleanTitle
+      ? cleanTitle
+          .split(/\s+/)
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(' ')
+      : 'Visual Graphic';
+
+    const prevDiagramArt = history
+      .slice()
+      .reverse()
+      .flatMap((m) => m.artifacts || [])
+      .find((a) => a.type === 'diagram');
+    const diagramArtifactId = prevDiagramArt
+      ? prevDiagramArt.id
+      : `artifact-diagram-${Date.now()}`;
+
+    msgArtifacts.push({
+      id: diagramArtifactId,
+      type: 'diagram',
+      title: diagramTitle,
+      content: diagramCode,
+      language: 'diagram-design',
+      webResearch: webSearchResults || undefined,
+    } as ChatArtifact);
+  }
+
+  // 2. Slidev Presentation Deck Artifact Extraction
+  const slidevMatch = content.match(
+    /```(?:slidev|slides?|presentation|powerpoint|pptx?)\s*\r?\n([\s\S]*?)(?:\r?\n```|```|$)/i
+  );
+  let slidevContent = slidevMatch ? slidevMatch[1].trim() : '';
+  if (
+    !slidevContent &&
+    (isPresentationTarget || (content.includes('layout:') && content.includes('---')))
+  ) {
+    const rawSlidevMatch = content.match(/(?:^|\n)(---\s*\n[\s\S]*?layout:[\s\S]*)/i);
+    if (rawSlidevMatch) {
+      slidevContent = rawSlidevMatch[1].trim();
+    } else if (
+      (content.trim().startsWith('---') && content.includes('layout:')) ||
+      content.includes('::right::')
+    ) {
+      slidevContent = content.trim();
+    }
+  }
+  if (slidevContent) {
+    const parsedDeck = parseSlidevMarkdown(slidevContent);
+    if (parsedDeck.slides && parsedDeck.slides.length >= 2) {
+      const existingPresIdx = msgArtifacts.findIndex((a) => a.type === 'presentation');
+      const newArtifact: ChatArtifact = {
+        id:
+          existingPresIdx !== -1
+            ? msgArtifacts[existingPresIdx].id
+            : `artifact-presentation-${Date.now()}`,
+        type: 'presentation',
+        title: parsedDeck.title || 'Slidev Presentation',
+        content: slidevContent,
+        language: 'slidev',
+        webResearch: webSearchResults || undefined,
+      };
+      if (existingPresIdx !== -1) {
+        const existingContent = msgArtifacts[existingPresIdx].content || '';
+        if (slidevContent.length >= existingContent.length || existingContent.length < 250) {
+          msgArtifacts[existingPresIdx] = newArtifact;
+        }
+      } else {
+        msgArtifacts.push(newArtifact);
+      }
+    }
+  }
+
+  // 3. In-Place Search-Replace Code Artifact Resolution
+  if (contextInjection) {
+    const baseCodeMatch = contextInjection.match(
+      /(?:\[EXISTING CODE FILE:[ \t]*"([^"]*)"\]|\[ACTIVE CODE BLOCK:[ \t]*"([^"]*)"\])\s*```([a-zA-Z0-9_-]*)\s*\n([\s\S]*?)\n```/i
+    );
+    if (baseCodeMatch) {
+      const baseTitle = baseCodeMatch[1] || baseCodeMatch[2] || 'Code Block';
+      const baseLang = baseCodeMatch[3] || 'text';
+      const baseCode = baseCodeMatch[4];
+
+      const patchResult = applySearchReplace(baseCode, content);
+      if (patchResult.appliedCount > 0) {
+        const prevCodeArt = history
+          .slice()
+          .reverse()
+          .flatMap((m) => m.artifacts || [])
+          .find((a) => a.type === 'code');
+        const codeArtifactId = prevCodeArt ? prevCodeArt.id : `artifact-code-${Date.now()}`;
+
+        msgArtifacts = msgArtifacts.filter((a) => a.type !== 'code');
+        msgArtifacts.push({
+          id: codeArtifactId,
+          type: 'code',
+          title: baseTitle,
+          content: patchResult.code,
+          language: baseLang,
+        } as ChatArtifact);
+      }
+    }
+  }
+
+  // 4. Completed Tool Calls Synchronization
+  let completedToolCalls = toolCalls?.map((c) =>
+    c.status === 'running'
+      ? { ...c, status: 'success' as const }
+      : c.status === 'retrying'
+        ? { ...c, status: 'error' as const }
+        : c
+  );
+
+  const diagArt = msgArtifacts.find((a) => a.type === 'diagram');
+  const hasDiagramSuccess = completedToolCalls?.some(
+    (c) =>
+      (c.function?.name === 'diagram_design' || c.function?.name === 'create_diagram') &&
+      (c.status === 'success' || c.status === 'completed')
+  );
+  if ((diagramCode || diagArt) && !hasDiagramSuccess) {
+    const runningDiagIdx = (completedToolCalls || []).findIndex(
+      (c) => c.function?.name === 'diagram_design' || c.function?.name === 'create_diagram'
+    );
+    const successCall = {
+      id:
+        runningDiagIdx >= 0
+          ? completedToolCalls![runningDiagIdx].id
+          : `call_diagram_${Date.now()}`,
+      type: 'function' as const,
+      function: {
+        name: 'diagram_design',
+        arguments: JSON.stringify({
+          title: diagArt?.title || 'Visual Diagram',
+          prompt,
+        }),
+      },
+      status: 'success' as const,
+      result: JSON.stringify({
+        status: 'success',
+        title: diagArt?.title || 'Visual Diagram',
+      }),
+    };
+    if (runningDiagIdx >= 0) {
+      completedToolCalls![runningDiagIdx] = successCall;
+    } else {
+      completedToolCalls = [...(completedToolCalls || []), successCall];
+    }
+  }
+
+  const presArt = msgArtifacts.find((a) => a.type === 'presentation');
+  const hasPresSuccess = completedToolCalls?.some(
+    (c) =>
+      [
+        'create_presentation',
+        'generate_presentation',
+        'slidev_presentation',
+        'presentation',
+      ].includes(c.function?.name) &&
+      (c.status === 'success' || c.status === 'completed')
+  );
+  if (presArt && !hasPresSuccess) {
+    const runningPresIdx = (completedToolCalls || []).findIndex((c) =>
+      [
+        'create_presentation',
+        'generate_presentation',
+        'slidev_presentation',
+        'presentation',
+      ].includes(c.function?.name)
+    );
+    const successCall = {
+      id:
+        runningPresIdx >= 0
+          ? completedToolCalls![runningPresIdx].id
+          : `call_presentation_${Date.now()}`,
+      type: 'function' as const,
+      function: {
+        name: 'create_presentation',
+        arguments: JSON.stringify({
+          title: presArt.title || 'Slidev Presentation',
+          prompt,
+        }),
+      },
+      status: 'success' as const,
+      result: JSON.stringify({
+        status: 'success',
+        title: presArt.title || 'Slidev Presentation',
+      }),
+    };
+    if (runningPresIdx >= 0) {
+      completedToolCalls![runningPresIdx] = successCall;
+    } else {
+      completedToolCalls = [...(completedToolCalls || []), successCall];
+    }
+  }
+
+  return {
+    artifacts: msgArtifacts,
+    toolCalls: completedToolCalls,
+    diagramCode,
+  };
 }
 
 export interface ChatImage {
@@ -149,6 +520,7 @@ export interface ChatPipelineOptions {
   gatewayUrl?: string;
   webSearchEnabled?: boolean;
   models?: Record<'nyx', string>;
+  activeSessionId?: string;
 }
 
 export function useChatPipeline({
@@ -165,11 +537,16 @@ export function useChatPipeline({
   gatewayUrl,
   webSearchEnabled = false,
   models,
+  activeSessionId,
 }: ChatPipelineOptions) {
   const [isSupervising, setIsSupervising] = useState(false);
   const abortCtrlRef = useRef<AbortController | null>(null);
   const lastRunRef = useRef<number>(0);
   const mountedRef = useRef(true);
+  const activeSessionIdRef = useRef<string | undefined>(activeSessionId);
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
   // Monotonically-incrementing generation ID.
   // Each runChat call captures the current value; the onProgress closure
   // uses it to discard in-flight events from a prior (cancelled) stream.
@@ -206,6 +583,10 @@ export function useChatPipeline({
       const stoppedMsg: ChatMessage = {
         ...activeStreamRef.current,
         status: 'stopped',
+        metadata: {
+          ...(activeStreamRef.current.metadata || {}),
+          stoppedBy: 'user',
+        },
       };
       dispatch({ type: 'APPEND', message: stoppedMsg });
       historyRef.current = [...historyRef.current, stoppedMsg];
@@ -281,10 +662,12 @@ export function useChatPipeline({
         (localModelId && isModelLoaded(localModelId, modelState.loadedLocalModel)
           ? localModelId
           : null) ||
-        localModelId ||
+        (localModelId && !cloudModelId ? localModelId : null) ||
         cloudModelId ||
-        nyxState.localModelId ||
+        localModelId ||
+        (modelState.loadedLocalModel ? modelState.loadedLocalModel : null) ||
         nyxState.cloudModelId ||
+        nyxState.localModelId ||
         nyxState.currentModel?.id ||
         models?.nyx ||
         useModelStore.getState().modelsState?.chat ||
@@ -292,21 +675,20 @@ export function useChatPipeline({
         '';
 
       let modelToUse = userSelectedModel;
-      let resolvedProviderEarly =
-        detectProvider(modelToUse, currentProvider) ||
+      const explicitProviderEarly =
+        (useAppStore.getState().selectedModel?.id === modelToUse
+          ? (useAppStore.getState().selectedModel?.provider as any)
+          : undefined) ||
         (nyxState.currentModel?.id === modelToUse ? nyxState.currentModel.provider : undefined) ||
-        (useAppStore.getState().selectedModel?.provider as any);
+        currentProvider;
+      let resolvedProviderEarly =
+        explicitProviderEarly || detectProvider(modelToUse, explicitProviderEarly);
       let isLocalModel = resolvedProviderEarly === 'nyx-native';
       let isCloud = [
         'gemini',
         'openrouter',
         'nvidia-nim',
         'nvidia',
-        'openai',
-        'anthropic',
-        'deepseek',
-        'groq',
-        'mistral',
       ].includes(resolvedProviderEarly);
 
       // Intercept Missing API Keys for Cloud Models
@@ -333,7 +715,23 @@ export function useChatPipeline({
         }
       }
 
-      if (isLocalModel && !isModelLoaded(modelToUse, modelState.loadedLocalModel)) {
+      let isAlreadyLoaded = isModelLoaded(modelToUse, modelState.loadedLocalModel);
+      if (isLocalModel && !isAlreadyLoaded) {
+        try {
+          const liveStatus = await invoke<any>('check_local_server_status');
+          const activeModel = liveStatus?.model_id || liveStatus?.active_model_id;
+          if (liveStatus?.running && activeModel) {
+            modelState.setLoadedLocalModel(activeModel);
+            if (isModelLoaded(modelToUse, activeModel)) {
+              isAlreadyLoaded = true;
+            }
+          }
+        } catch {
+          // ignore error
+        }
+      }
+
+      if (isLocalModel && !isAlreadyLoaded) {
         // Check if the model file exists in the local library (by filename match, not virtual alias)
         const isDownloaded = modelState.localLibraryModels?.some(
           (m: any) =>
@@ -388,7 +786,7 @@ export function useChatPipeline({
               splitMode: modelSettings?.splitMode,
               tensorSplit: modelSettings?.tensorSplit,
               reasoning: useAppStore.getState().reasoningEnabled,
-              loadVisionProjector: true,
+              loadVisionProjector: Boolean(images && images.length > 0),
               loadAudioProjector: false,
               loadDraftModel: modelSettings?.enableSpeculative ?? true,
             });
@@ -460,6 +858,14 @@ export function useChatPipeline({
       }
 
       abortCtrlRef.current = new AbortController();
+      const pipelineStartTime = Date.now();
+
+      DebugLogger.workflow('Chat Pipeline', 'start', {
+        prompt: (options?.userDisplayPrompt || prompt).slice(0, 120),
+        model: modelToUse,
+        provider: currentProvider,
+        isLocal: isLocalModel,
+      });
 
       let onProgress = new Channel<any>();
 
@@ -490,10 +896,8 @@ export function useChatPipeline({
         persistHistory(historyRef.current);
       }
 
-      const storeReasoningEnabled = useAppStore.getState().reasoningEnabled ?? true;
-      const isReasoning = storeReasoningEnabled
-        ? storeReasoningEnabled || isReasoningModel(modelToUse)
-        : false;
+      const storeReasoningEnabled = useAppStore.getState().reasoningEnabled;
+      const isReasoning = storeReasoningEnabled === true && isReasoningModel(modelToUse);
 
       // Assistant message initialized with reasoning ready so thinking indicator activates in 0.001ms
       const assistantMsg: ChatMessage = {
@@ -511,18 +915,6 @@ export function useChatPipeline({
       setIsSupervising(true);
 
       let llmHistory = historyRef.current;
-      const outputReserve = Math.min(Math.floor(effectiveMaxCtx * 0.25), 1024);
-      const projectedTotal = contextTokens + estimatedInput + outputReserve;
-
-      if (projectedTotal > effectiveMaxCtx && historyRef.current.length > 2) {
-        const targetHistoryBudget = Math.max(effectiveMaxCtx - estimatedInput - outputReserve, 256);
-        llmHistory = await compactHistoryAsync(
-          historyRef.current,
-          targetHistoryBudget,
-          AIService,
-          modelSettings
-        );
-      }
 
       try {
         const supportsVision = resolveSupportsVision(modelToUse, modelState);
@@ -537,20 +929,14 @@ export function useChatPipeline({
           modelState.isActiveModelImageGen ||
           (!!modelState.loadedLocalModel &&
             [
-              'text_encoder',
-              'text-encoder',
-              'vae',
-              'transformer',
               'flux',
               'diffusion',
-              'stable',
+              'stable-diffusion',
               'sdxl',
               'sd3',
               'sd1',
               'sd2',
               'controlnet',
-              'lora',
-              'unet',
             ].some((kw) => modelState.loadedLocalModel!.toLowerCase().includes(kw)));
 
         if (isImageModelActive) {
@@ -609,7 +995,7 @@ export function useChatPipeline({
                 timestamp: Date.now(),
                 status: 'success',
               };
-              const offlineAssistMsg = await inlineOfflineImagesInMessage(assistMsg);
+              const offlineAssistMsg = inlineOfflineImagesInMessage(assistMsg);
               dispatch({ type: 'APPEND', message: offlineAssistMsg });
               historyRef.current = [...historyRef.current, offlineAssistMsg];
               persistHistory(historyRef.current);
@@ -679,11 +1065,8 @@ export function useChatPipeline({
             ? configuredCtx
             : earlyCaps.contextWindow || (maxContextTokens > 0 ? maxContextTokens : 131072);
 
-        // Calculate post-compaction tokens
-        const postCompactionHistoryTokens = estimateContextTokens(llmHistory);
         const completionReserve = Math.min(1024, Math.floor(actualContextLimit * 0.15));
-        const postCompactionProjectedTotal =
-          postCompactionHistoryTokens + estimatedInput + completionReserve;
+        const postCompactionProjectedTotal = estimatedInput + completionReserve;
 
         const isContextTooSmall =
           isLocalModel && actualContextLimit > 0 && actualContextLimit < 2048;
@@ -700,12 +1083,7 @@ export function useChatPipeline({
           );
         }
 
-        const resolvedProviderEarly2 = resolvedProviderEarly;
         const promptCat = detectPromptCategory(prompt);
-
-        const resolvedNeedsSearch = promptCat === 'websearch' || isWebSearchPrompt(prompt);
-        const resolvedDiagramFormat = null;
-
         const hasExistingCodeContext =
           !!options?.contextInjection?.includes('[EXISTING CODE FILE:') ||
           !!options?.contextInjection?.includes('[CODE SNIPPET TO EDIT') ||
@@ -735,64 +1113,248 @@ export function useChatPipeline({
           isExplicitFileWrite ||
           isCoderMode;
 
-        const isExplicitSearchOrResearch =
-          !isCodeReq && (resolvedNeedsSearch || isWebSearchPrompt(prompt));
+
+        const isDiagramReq =
+          promptCat === 'diagram' || isDiagramPrompt(prompt);
+        const isPresentationReq =
+          promptCat === 'presentation' || isPresentationPrompt(prompt);
+        const isDiagramOrPresentation = isDiagramReq || isPresentationReq;
+
+        const isExplicitImageSearch =
+          !isDiagramOrPresentation &&
+          (isImagePrompt(prompt) ||
+            /\b(?:(?:give|show|find|search|get|display|pull|fetch)\s+(?:me\s+)?(?:the\s+|some\s+|an?\s+)?(?:images?|photos?|pictures?|wallpapers?)|(?:images?|photos?|pictures?)\s+(?:of|for|about)|^(?:\/images?|\/photos?))\b/i.test(
+              prompt.trim()
+            ));
+
+        const isExplicitVideoSearch =
+          !isDiagramOrPresentation &&
+          (isVideoPrompt(prompt) ||
+            /\b(?:(?:give|show|find|search|get|display|pull|fetch|watch)\s+(?:me\s+)?(?:the\s+|some\s+|an?\s+)?(?:videos?|clips?|youtube(?:\s+videos?)?)|(?:videos?|clips?|youtube)\s+(?:of|for|about)|^(?:\/videos?))\b/i.test(
+              prompt.trim()
+            ));
+
+        const isExplicitMediaSearch = isExplicitImageSearch || isExplicitVideoSearch;
+
+        const activePromptTool = useAppStore.getState().activePromptTool;
+        if (activePromptTool) {
+          useAppStore.getState().setActivePromptTool(null);
+        }
+
+        const isDiagramTarget =
+          activePromptTool === 'diagram' ||
+          (!isExplicitMediaSearch && ((promptCat as string) === 'diagram' || isDiagramReq));
+        const isPresentationTarget =
+          activePromptTool === 'presentation' ||
+          (!isExplicitMediaSearch &&
+            ((promptCat as string) === 'presentation' || isPresentationReq));
+
+        const hasAttachedImages = Boolean(images && images.length > 0);
+        const isExplicitImageReferent =
+          /\b(?:this\s+(?:image|picture|photo|file|screenshot)|in\s+(?:the|this)\s+(?:image|picture|photo))\b/i.test(
+            prompt.trim()
+          );
+        const isDeicticPrompt = isDeicticOrPronounQuery(prompt.trim());
+        const isDeicticImagePrompt = hasAttachedImages && (isDeicticPrompt || isExplicitImageReferent);
 
         const isGreetingOrTrivial =
+          isDeicticPrompt ||
           /^(?:hi|hello|hey|greetings|howdy|yo|sup|thanks|thank you|good\s+(?:morning|afternoon|evening))\b/i.test(
             prompt.trim()
           ) || prompt.trim().length <= 3;
-        const isPureDiagramSyntax =
-          /^(?:draw|create|generate|make|build)\s+(?:an?\s+)?(?:diagram|flowchart|sequence\s+diagram|class\s+diagram|state\s+diagram|er\s+diagram|architecture\s+diagram)\s+(?:of|for|between)?\s*(?:[A-Z0-9_\s]{1,20})$/i.test(
-            prompt.trim()
-          );
 
-        // Only search the web if user toggled Web Search ON or explicitly requested search/research
-        const liveWebSearchEnabled =
-          !isGreetingOrTrivial &&
-          !isPureDiagramSyntax &&
-          (!isCodeReq || useAppStore.getState().webSearchEnabled || webSearchEnabled) &&
-          (useAppStore.getState().webSearchEnabled ||
-            webSearchEnabled ||
-            isExplicitSearchOrResearch);
-        const cleanSearchQuery = distillSearchQuery(prompt) || prompt.trim();
+        // Grounding in real-time web research:
+        // Diagrams and presentations require accurate real-time domain data, live architecture,
+        // current statistics, and verified facts rather than relying solely on stale pre-trained model weights.
         const modelCaps = getModelCapabilities(modelToUse);
         const supportsTools = !!modelCaps.supportsTools;
-        const isLocalModelRun = resolvedProviderEarly2 === 'nyx-native';
+        const isLocalModelRun = resolvedProviderEarly === 'nyx-native';
+
+        const isDeviceOnline = isDeviceOnlineSync();
+        // Background connectivity probe to keep TTL cache warm without blocking stream start
+        checkInternetAccess().catch(() => {});
+
+        // Intelligent Auto-WebSearch heuristic:
+        // Evaluates whether the prompt genuinely requires real-time, volatile, or empirical web grounding
+        // versus foundational/timeless concepts where pre-trained model weights are sufficient and superior.
+        const isUserWebSearchOn = Boolean(
+          useAppStore.getState().webSearchEnabled || webSearchEnabled
+        );
+        const autoSearchDecision = shouldAutoTriggerWebSearch(prompt, isUserWebSearchOn);
+        const needsDomainGrounding =
+          !supportsTools && (promptCat === 'websearch' || isWebSearchPrompt(prompt) || autoSearchDecision);
+        const distilledQuery = distillSearchQuery(prompt);
+        const cleanSearchQuery =
+          isDeicticPrompt || isDeicticOrPronounQuery(distilledQuery)
+            ? ''
+            : (distilledQuery || (isDeicticOrPronounQuery(prompt.trim()) ? '' : prompt.trim()));
+        const liveWebSearchEnabled =
+          isDeviceOnline &&
+          !isGreetingOrTrivial &&
+          !isDeicticImagePrompt &&
+          Boolean(cleanSearchQuery && cleanSearchQuery.length >= 3) &&
+          (autoSearchDecision || needsDomainGrounding);
 
         // When web search is enabled, the pipeline coordinates web scraping for both
         // local models (which run in offline llama.cpp engines without native web access) and non-tool models,
         // retrieving the top sources and scraping webpage content into structured Markdown.
         let webSearchResults: string | undefined = undefined;
         let retrievedWebImages: Array<{ name: string; url: string; engine: string }> = [];
+        let retrievedWebVideos: Array<{
+          url: string;
+          previewUrl: string;
+          thumbnailUrl?: string;
+          title: string;
+          duration?: number;
+          author?: string;
+          source?: string;
+        }> = [];
 
-        const shouldRunPreflightSearch =
-          liveWebSearchEnabled && (!supportsTools || isLocalModelRun);
+        const isDeepResearchActive =
+          Boolean(useAppStore.getState().deepResearchEnabled) &&
+          isDeviceOnline &&
+          !isGreetingOrTrivial &&
+          !isDeicticImagePrompt;
 
-        if (shouldRunPreflightSearch) {
+        if (isDeepResearchActive) {
           if (abortCtrlRef.current?.signal.aborted) {
             throw new Error('Aborted');
           }
-          const preflightSearchActId = `act_search_${Date.now()}`;
+          const deepCallId = `call_deep_research_${Date.now()}`;
+          const deepToolCall = {
+            id: deepCallId,
+            type: 'function' as const,
+            function: {
+              name: 'deep_research',
+              arguments: JSON.stringify({ query: cleanSearchQuery || prompt.trim() }),
+            },
+            status: 'running' as const,
+          };
+
+          if (activeStreamRef.current) {
+            activeStreamRef.current = {
+              ...activeStreamRef.current,
+              toolCalls: [...(activeStreamRef.current.toolCalls || []), deepToolCall],
+            };
+            setActiveStreamMessage({ ...activeStreamRef.current });
+          }
+
+          toast.info('Deep Research: decomposing query & synthesizing evidence...');
+
+          try {
+            const storeState = useNyxStore.getState();
+            const searchProvider = storeState.searchProvider || 'duckduckgo';
+            const resolvedProvider = currentProvider || detectProvider(modelToUse);
+            const apiKeys = storeState.apiKeys;
+            const effectiveApiKey = getEffectiveApiKey(resolvedProvider, apiKeys) || '';
+
+            const research = await executeDeepResearch(
+              cleanSearchQuery || prompt.trim(),
+              modelToUse,
+              resolvedProvider,
+              effectiveApiKey,
+              searchProvider,
+              (step) => {
+                if (activeStreamRef.current) {
+                  activeStreamRef.current = {
+                    ...activeStreamRef.current,
+                    toolCalls: activeStreamRef.current.toolCalls?.map((tc) =>
+                      tc.id === deepCallId
+                        ? {
+                            ...tc,
+                            function: {
+                              ...tc.function,
+                              arguments: JSON.stringify({
+                                query: cleanSearchQuery || prompt.trim(),
+                                currentStep: step,
+                              }),
+                            },
+                          }
+                        : tc
+                    ),
+                  };
+                  setActiveStreamMessage({ ...activeStreamRef.current });
+                }
+              },
+              abortCtrlRef.current?.signal
+            );
+
+            webSearchResults = research.context;
+
+            if (activeStreamRef.current) {
+              const resultPayload = JSON.stringify({
+                summary: `Exhaustive autonomous research synthesized across ${research.citations.length} verified sources and ${research.tier1Queries.length + research.tier2Queries.length} exploration vectors.`,
+                tier1Queries: research.tier1Queries,
+                tier2Queries: research.tier2Queries,
+                citations: research.citations,
+                discrepancies: research.discrepancies,
+                stats: research.stats,
+              });
+              const structuredCitations = research.citations.map((url, idx) => {
+                let domain = '';
+                try {
+                  domain = new URL(url).hostname.replace(/^www\./, '');
+                } catch {
+                  domain = url;
+                }
+                return {
+                  id: `cite-${idx + 1}`,
+                  index: idx + 1,
+                  title: domain || `Source ${idx + 1}`,
+                  url,
+                  snippet: `Evidence corroboration gathered from ${domain}.`,
+                  domain,
+                };
+              });
+
+              activeStreamRef.current = {
+                ...activeStreamRef.current,
+                citations: structuredCitations,
+                toolCalls: activeStreamRef.current.toolCalls?.map((tc) =>
+                  tc.id === deepCallId
+                    ? {
+                        ...tc,
+                        status: 'completed' as const,
+                        result: resultPayload,
+                      }
+                    : tc
+                ),
+              };
+              setActiveStreamMessage({ ...activeStreamRef.current });
+            }
+            toast.success(`Deep Research complete (${research.citations.length} verified sources)`);
+          } catch (err: any) {
+            if (err?.message === 'Aborted') throw err;
+            console.warn('[useChatPipeline] Deep research failed, falling back:', err);
+            toast.error('Deep Research encountered an issue; falling back to standard grounding.');
+          }
+        } else if (liveWebSearchEnabled) {
+          if (abortCtrlRef.current?.signal.aborted) {
+            throw new Error('Aborted');
+          }
+          const searchCallId = `call_web_search_${Date.now()}`;
+          const searchToolCall = {
+            id: searchCallId,
+            type: 'function' as const,
+            function: {
+              name: 'web_search',
+              arguments: JSON.stringify({ query: cleanSearchQuery }),
+            },
+            status: 'running' as const,
+          };
+
+          if (activeStreamRef.current) {
+            activeStreamRef.current = {
+              ...activeStreamRef.current,
+              toolCalls: [...(activeStreamRef.current.toolCalls || []), searchToolCall],
+            };
+            setActiveStreamMessage({ ...activeStreamRef.current });
+          }
+
           try {
             const storeState = useNyxStore.getState();
             const searchProvider = storeState.searchProvider || 'duckduckgo';
             const apiKey = storeState.apiKeys[searchProvider] || '';
-
-            if (activeStreamRef.current) {
-              const liveSearchAct: AgentActivityItem = {
-                id: preflightSearchActId,
-                type: 'search',
-                label: `Searching web: "${cleanSearchQuery.slice(0, 45)}..."`,
-                status: 'running',
-                timestamp: Date.now(),
-              };
-              activeStreamRef.current = {
-                ...activeStreamRef.current,
-                agentActivity: [liveSearchAct],
-              };
-              setActiveStreamMessage(activeStreamRef.current);
-            }
 
             const searchPromise = invoke<string>('search_web_command', {
               query: cleanSearchQuery,
@@ -801,9 +1363,9 @@ export function useChatPipeline({
               apiKey,
             });
 
-            // Allow up to 12 seconds for deep multi-page content scraping
+            // Fast preflight web search (timeout after 4s so UI never stalls)
             const timeoutSearch = new Promise<string>((resolve) =>
-              setTimeout(() => resolve(''), 12000)
+              setTimeout(() => resolve(''), 4000)
             );
 
             const abortSearch = new Promise<string>((_, reject) => {
@@ -822,80 +1384,182 @@ export function useChatPipeline({
               (err) => {
                 if (err?.message === 'Aborted') throw err;
                 return '';
+            });
+
+            const hasValidResults =
+              searchRes && typeof searchRes === 'string' && searchRes.trim().length > 0;
+            if (hasValidResults) {
+              const mediaMatch = searchRes.match(/<!--\s*NYX_MEDIA_DATA:\s*([\s\S]*?)\s*-->/i);
+              if (mediaMatch && mediaMatch[1]) {
+                try {
+                  const parsedMedia = JSON.parse(mediaMatch[1]);
+                  if (isExplicitImageSearch && Array.isArray(parsedMedia.images)) {
+                    const parsedImgs = parsedMedia.images.map((img: any) => ({
+                      name: img.title || 'Verified Image',
+                      url: img.thumbnail_url || img.thumbnailUrl || img.url,
+                      engine: img.source || 'Verified Web Images',
+                    }));
+                    retrievedWebImages = [...retrievedWebImages, ...parsedImgs];
+                  }
+                  if (isExplicitVideoSearch && Array.isArray(parsedMedia.videos)) {
+                    const parsedVids = parsedMedia.videos.map((vid: any) => ({
+                      url: vid.url,
+                      previewUrl: vid.thumbnail_url || vid.previewUrl || vid.thumbnail || '',
+                      thumbnailUrl: vid.thumbnail_url || vid.previewUrl || vid.thumbnail || '',
+                      title: vid.title,
+                      duration: parseVideoDuration(vid.duration),
+                      author: vid.uploader || vid.author,
+                      source: vid.source || 'YouTube',
+                    }));
+                    retrievedWebVideos = [...retrievedWebVideos, ...parsedVids];
+                  }
+                } catch (e) {
+                  console.warn('[useChatPipeline] Failed parsing NYX_MEDIA_DATA:', e);
+                }
               }
-            );
-            if (searchRes && typeof searchRes === 'string' && searchRes.trim().length > 0) {
+
               webSearchResults = searchRes
                 .trim()
                 .replace(/<!--\s*NYX_MEDIA_DATA:[\s\S]*?-->/gi, '')
                 .trim();
             }
 
-            // Immediately mark preflight search activity as completed/finished so it never hangs in 'running'
             if (activeStreamRef.current) {
-              const acts = (activeStreamRef.current.agentActivity || []).map((a) =>
-                a.id === preflightSearchActId
-                  ? {
-                      ...a,
-                      status: (webSearchResults ? 'completed' : 'error') as 'completed' | 'error',
-                      label: webSearchResults
-                        ? `DuckDuckGo Web Search: Top sources scraped`
-                        : `Live Web Search: Completed`,
-                    }
-                  : a
-              );
+              const urlMatches = (webSearchResults || '').match(/URL:\s*(https?:\/\/[^\s\n]+)/gi) || [];
+              const webCitations = urlMatches.map((m: string, idx: number) => {
+                const url = m.replace(/URL:\s*/i, '').trim();
+                let domain = '';
+                try {
+                  domain = new URL(url).hostname.replace(/^www\./, '');
+                } catch {
+                  domain = url;
+                }
+                return {
+                  id: `cite-${idx + 1}`,
+                  index: idx + 1,
+                  title: domain || `Source ${idx + 1}`,
+                  url,
+                  snippet: `Evidence gathered from ${domain}.`,
+                  domain,
+                };
+              });
+
+              const shouldAttachImages = !isDiagramOrPresentation && isExplicitImageSearch;
+              const shouldAttachVideos = !isDiagramOrPresentation && isExplicitVideoSearch;
+              const existingImgs = activeStreamRef.current.images || [];
+              const mergedImgs = shouldAttachImages
+                ? deduplicateMediaImages(existingImgs, retrievedWebImages)
+                : existingImgs;
+              const existingVids = (activeStreamRef.current as any).videos || [];
+              const mergedVids = shouldAttachVideos
+                ? deduplicateMediaVideos(existingVids, retrievedWebVideos)
+                : existingVids;
+
               activeStreamRef.current = {
                 ...activeStreamRef.current,
-                agentActivity: acts,
+                images: mergedImgs.length > 0 ? mergedImgs : activeStreamRef.current.images,
+                videos: mergedVids.length > 0 ? mergedVids : (activeStreamRef.current as any).videos,
+                citations: webCitations.length > 0 ? webCitations : activeStreamRef.current.citations,
+                toolCalls: activeStreamRef.current.toolCalls?.map((tc) =>
+                  tc.id === searchCallId
+                    ? {
+                        ...tc,
+                        status: 'completed' as const,
+                        result: hasValidResults
+                          ? (webSearchResults || 'Web search complete')
+                          : 'No relevant search results found.',
+                      }
+                    : tc
+                ),
               };
-              setActiveStreamMessage(activeStreamRef.current);
+              setActiveStreamMessage({ ...activeStreamRef.current });
             }
           } catch (searchErr: any) {
             if (searchErr?.message === 'Aborted') throw searchErr;
             console.warn('[useChatPipeline] Live web search execution failed:', searchErr);
             if (activeStreamRef.current) {
-              const acts = (activeStreamRef.current.agentActivity || []).map((a) =>
-                a.id === preflightSearchActId
-                  ? { ...a, status: 'error' as const, label: 'Live Web Search: Failed' }
-                  : a
-              );
               activeStreamRef.current = {
                 ...activeStreamRef.current,
-                agentActivity: acts,
+                toolCalls: activeStreamRef.current.toolCalls?.map((tc) =>
+                  tc.id === searchCallId
+                    ? { ...tc, status: 'error' as const, result: 'Search failed' }
+                    : tc
+                ),
               };
-              setActiveStreamMessage(activeStreamRef.current);
+              setActiveStreamMessage({ ...activeStreamRef.current });
             }
           }
         }
 
-        // For local models or non-tool-use models: if user requested media/images, retrieve verified web images
-        const isMediaOrImageRequest = /\b(?:photos?|images?|pictures?|wallpaper|graphics?)\b/i.test(
-          prompt
-        );
-
-        if (isMediaOrImageRequest && (!supportsTools || isLocalModelRun)) {
+        // For explicit media requests: retrieve authentic web images or videos before generation
+        if (
+          !hasAttachedImages &&
+          !isDeicticImagePrompt &&
+          isExplicitMediaSearch &&
+          isDeviceOnline
+        ) {
           if (abortCtrlRef.current?.signal.aborted) {
             throw new Error('Aborted');
           }
           try {
-            const mediaImgs = await searchTopicImages(cleanSearchQuery, 4);
-            if (abortCtrlRef.current?.signal.aborted) {
-              throw new Error('Aborted');
-            }
-            if (mediaImgs && mediaImgs.length > 0) {
-              retrievedWebImages = mediaImgs.map((img) => ({
-                name: img.title || cleanSearchQuery,
-                url: img.url,
-                engine: img.source || 'DuckDuckGo & Bing Web Images',
-              }));
-              if (activeStreamRef.current) {
-                const existing = activeStreamRef.current.images || [];
-                const merged = [...existing, ...retrievedWebImages];
-                activeStreamRef.current = {
-                  ...activeStreamRef.current,
-                  images: merged,
-                };
-                setActiveStreamMessage(activeStreamRef.current);
+            if (isExplicitVideoSearch) {
+              const videoTopic = (cleanSearchQuery || '').trim();
+              if (videoTopic && videoTopic.length >= 2 && !isDeicticOrPronounQuery(videoTopic)) {
+                const mediaVids = await searchTopicVideos(videoTopic, 1);
+                if (abortCtrlRef.current?.signal.aborted) {
+                  throw new Error('Aborted');
+                }
+                if (mediaVids && mediaVids.length > 0) {
+                  const newVids = mediaVids.map((v) => ({
+                    url: v.url,
+                    previewUrl: v.thumbnailUrl || v.previewUrl || '',
+                    thumbnailUrl: v.thumbnailUrl || v.previewUrl || '',
+                    title: v.title,
+                    duration: parseVideoDuration(v.duration),
+                    author: v.author,
+                    source: v.source || 'YouTube',
+                  }));
+                  if (activeStreamRef.current) {
+                    const existing = (activeStreamRef.current as any).videos || [];
+                    activeStreamRef.current = {
+                      ...activeStreamRef.current,
+                      videos: deduplicateMediaVideos(existing, newVids),
+                    };
+                    setActiveStreamMessage(activeStreamRef.current);
+                  }
+                }
+              }
+            } else if (isExplicitImageSearch) {
+              const cardinality = detectMediaCardinality(prompt);
+              const targetTopic = (cardinality.cleanTopic || cleanSearchQuery || '').trim();
+              if (
+                targetTopic &&
+                targetTopic.length >= 2 &&
+                !isDeicticOrPronounQuery(targetTopic)
+              ) {
+                const mediaImgs = await searchGroupOrIndividualImages(
+                  targetTopic,
+                  cardinality.mode,
+                  cardinality.entities
+                );
+                if (abortCtrlRef.current?.signal.aborted) {
+                  throw new Error('Aborted');
+                }
+                if (mediaImgs && mediaImgs.length > 0) {
+                  retrievedWebImages = mediaImgs.map((img) => ({
+                    name: img.title || targetTopic,
+                    url: img.thumbnailUrl || img.url,
+                    engine: img.source || 'DuckDuckGo & Bing Web Images',
+                  }));
+                  if (activeStreamRef.current) {
+                    const existing = activeStreamRef.current.images || [];
+                    activeStreamRef.current = {
+                      ...activeStreamRef.current,
+                      images: deduplicateMediaImages(existing, retrievedWebImages),
+                    };
+                    setActiveStreamMessage(activeStreamRef.current);
+                  }
+                }
               }
             }
           } catch (mediaErr: any) {
@@ -903,8 +1567,6 @@ export function useChatPipeline({
             console.warn('[useChatPipeline] Agentic media retrieval failed:', mediaErr);
           }
         }
-
-        const isDiagramReq = promptCat === 'diagram' || isDiagramPrompt(prompt);
 
         const activeTools = TOOL_REGISTRY;
 
@@ -922,19 +1584,15 @@ export function useChatPipeline({
 
         const dynamicDirectives: string[] = [];
 
-        const chatContext: ChatContext = {
-          conversationTone: 'casual',
-          detectedLanguage: 'English',
-          previousMessages: historyRef.current.length,
-          reasoningEnabled: isReasoning,
-          localModel: resolvedProviderEarly2 === 'nyx-native',
-          customSystemPrompt: modelSystemPrompts?.[modelToUse] || undefined,
-          hasWebSearch: liveWebSearchEnabled,
-          promptCategory: targetPromptCategory,
-          lightningDirectives: dynamicDirectives.length > 0 ? dynamicDirectives : undefined,
-          availableTools:
-            resolvedProviderEarly2 === 'nyx-native' ? (activeTools as any) : undefined,
-        };
+        if (!isDeviceOnline && isUserWebSearchOn) {
+          dynamicDirectives.push(
+            '[System Notice - Offline Mode]: The device currently has no active internet connection. Web search was skipped. Rely solely on your pre-trained knowledge to answer the user request. In your response, transparently inform the user that you are offline and relying on your trained data (e.g., "Notice: No internet connection detected, so I relied on my trained knowledge.").'
+          );
+        } else if (isDeviceOnline && !autoSearchDecision && isFoundationalOrTimelessQuery(prompt)) {
+          dynamicDirectives.push(
+            '[Knowledge Guidance]: This prompt addresses foundational, timeless concepts. Answer directly and authoritatively using your pre-trained knowledge. If you are uncertain about recent developments or suspect your training data may be outdated for specific empirical details, you may call the "web_search" tool.'
+          );
+        }
 
         // ── Direct Prompt & Dynamic Stored Memory Retrieval ──
         let memoryContext: string | undefined = undefined;
@@ -942,20 +1600,68 @@ export function useChatPipeline({
           /\b(?:previous\s+response|last\s+response|what\s+did\s+you\s+(?:just\s+)?say|repeat\s+that|earlier\s+response|what\s+was\s+your\s+previous|remember\s+what\s+you\s+said)\b/i.test(
             prompt
           );
-        if (isExplicitRecall) {
-          try {
-            const mems = await invoke<any[]>('db_search_memories', {
-              query: finalPrompt,
-              limit: 5,
-            });
-            if (mems && mems.length > 0) {
-              memoryContext =
-                `[RECALLED RELEVANT MEMORIES]:\n` +
-                mems.map((m: any) => `- ${m.content || m.fact || m.text || ''}`).join('\n');
+        try {
+          // 1. Search for durable user facts/preferences or prompt keywords
+          const queryParam =
+            finalPrompt.length >= 3 && !isGreetingOrTrivial
+              ? finalPrompt.slice(0, 100)
+              : undefined;
+          const mems = await invoke<Array<{ fact: string; category: string }>>('db_search_memories', {
+            query: queryParam,
+            topK: 5,
+          });
+
+          // 2. Also search for any active session document chunks if activeSessionId is present
+          let docChunks: Array<{ fact: string; category: string }> = [];
+          const currentSid = activeSessionIdRef.current;
+          if (currentSid) {
+            try {
+              docChunks = await invoke<Array<{ fact: string; category: string }>>('db_search_memories', {
+                query: `doc:${currentSid}`,
+                topK: 4,
+              });
+            } catch {
+              // Non-critical doc fallback
             }
-          } catch {
-            // Non-critical memory fallback
           }
+
+          const combined = [...(mems || []), ...(docChunks || [])];
+          if (combined.length > 0) {
+            const seen = new Set<string>();
+            const unique = combined.filter((item) => {
+              if (!item?.fact || seen.has(item.fact)) return false;
+              seen.add(item.fact);
+              return true;
+            });
+
+            const userPrefs = unique.filter((m) => m.category === 'user_preference');
+            const docs = unique.filter((m) => m.category?.startsWith('doc:'));
+            const general = unique.filter(
+              (m) => m.category !== 'user_preference' && !m.category?.startsWith('doc:')
+            );
+
+            const parts: string[] = [];
+            if (userPrefs.length > 0) {
+              parts.push(
+                `[DURABLE USER PREFERENCES & CONTEXT]:\n${userPrefs.map((m) => `- ${m.fact}`).join('\n')}`
+              );
+            }
+            if (docs.length > 0) {
+              parts.push(
+                `[ATTACHED DOCUMENT EXCERPTS]:\n${docs.map((m) => m.fact).join('\n---\n')}`
+              );
+            }
+            if (general.length > 0 && isExplicitRecall) {
+              parts.push(
+                `[RECALLED PREVIOUS CONVERSATION]:\n${general.map((m) => `- ${m.fact}`).join('\n')}`
+              );
+            }
+            if (parts.length > 0) {
+              memoryContext = parts.join('\n\n');
+            }
+          }
+        } catch {
+          // Non-critical memory fallback
         }
 
         // Assemble direct user prompt without static persona bloat
@@ -969,7 +1675,50 @@ export function useChatPipeline({
             isLocalModelRun,
             actualContextLimit
           );
-          assembledUserPrompt = `[Live Web Search Context — Top Sources]:\n${formattedSearchResults}\n\n${assembledUserPrompt}`;
+          if (isDiagramReq) {
+            assembledUserPrompt = `[Live Web Search Context (Background Grounding Only)]:\n${formattedSearchResults}\n\n[User Request]:\n${finalPrompt}\n\n[DELIVERABLE REMINDER]: When tools are enabled, invoke the \`diagram_design\` tool to generate the complete visual diagram with SVG markup (or output in a \`\`\`diagram-design code block) based on the above background grounding. Do NOT output search summaries, images, or video links.`;
+          } else if (isPresentationReq) {
+            assembledUserPrompt = `[Live Web Search Context (Background Grounding Only)]:\n${formattedSearchResults}\n\n[User Request]:\n${finalPrompt}\n\n[DELIVERABLE REMINDER]: Output the complete 5-10 slide presentation deck directly inside a \`\`\`slidev markdown code block using the retrieved search data (or provide complete multi-slide content in "slides_content" to \`create_presentation\`). Presentations are generative deliverables that you must author in full detail. Do NOT output search summaries, bullet lists, images, or video links instead of the deck.`;
+          } else if (isDeepResearchActive) {
+            assembledUserPrompt = `[VERIFIED DEEP RESEARCH DOSSIER DIRECTIVE]
+The user explicitly enabled Deep Research mode. A 2-tier multi-vector deep investigation has been completed across verified sources, with full scraped context provided below.
+
+You MUST author an exhaustive, publication-grade Deep Research Dossier.
+Structure your report with the following high-rigor analytical sections:
+1. # Executive Summary & Strategic Takeaways (high-density factual synthesis, core thesis, key findings)
+2. ## Core Architecture & Technical Foundations (mechanisms, principles, how it works, technical workflows)
+3. ## Comparative Matrix & Quantitative Benchmarks (comprehensive Markdown comparison tables with exact metrics, parameters, or specifications)
+4. ## Critical Evaluation, Trade-offs & Limitations (failure modes, edge cases, risks, disputed claims, trade-offs)
+5. ## Future Trajectory & Strategic Outlook (emerging developments, roadmaps, strategic implications)
+
+NON-NEGOTIABLE EXECUTION RULES:
+- Every major assertion, quantitative figure, and technical claim MUST be attributed inline using numbered citations like [1], [2] corresponding to the verified source index.
+- DO NOT append a separate "Sources", "References", or bibliography section/list at the bottom of the report. All source attributions must be integrated strictly inline within the analysis prose.
+- DO NOT wrap this report in a \`\`\`markdown or code block. Write the report directly as clean, rich Markdown prose.
+- Do not output superficial bullet lists or 2-paragraph summaries. Provide a comprehensive, in-depth, multi-page analytical report.
+
+[Deep Research Evidence Context]:
+${formattedSearchResults}
+
+[User Investigation Inquiry]:
+${finalPrompt}`;
+          } else {
+            assembledUserPrompt = `[Live Web Search Context — Top Sources]:\n${formattedSearchResults}\n\n[GROUNDING RULE]: Attribute claims inline using [1], [2] referring to the sources above. Do NOT append a separate "Sources" or "References" section at the end of your response, as citations are displayed inline.\n\n${assembledUserPrompt}`;
+          }
+        } else if (isPresentationReq) {
+          assembledUserPrompt = `${assembledUserPrompt}\n\n[DELIVERABLE REMINDER]: Output the complete 5-10 slide presentation deck directly inside a \`\`\`slidev markdown code block (or provide complete multi-slide content in "slides_content" to \`create_presentation\`). You must author the complete multi-slide presentation with "---" slide delimiters, layout directives (cover, two-cols with ::right::, fact, quote, section), and presenter notes.`;
+        }
+
+        if (!isDeviceOnline && isUserWebSearchOn) {
+          assembledUserPrompt = `${assembledUserPrompt}\n\n[OFFLINE GROUNDING]: Device is currently offline (no internet connection). Rely exclusively on your internal trained knowledge. State in your response that there is no internet connection so you relied on your training data.`;
+        }
+
+        if (isExplicitImageSearch && retrievedWebImages && retrievedWebImages.length > 0 && !isDiagramOrPresentation) {
+          const imageAssets = retrievedWebImages
+            .slice(0, 6)
+            .map((img) => `- ![${img.name || 'Verified Image'}](${img.url})`)
+            .join('\n');
+          assembledUserPrompt = `${assembledUserPrompt}\n\n[Verified Retrieved Media Assets Available to Embed]:\n${imageAssets}\n(Instructions: You may embed these verified image URLs directly in markdown. Do NOT fabricate chart URLs or call diagram tools.)`;
         }
 
         let accumulatedTurnContent = '';
@@ -981,9 +1730,15 @@ export function useChatPipeline({
         let thinkEndTagLen = 0;
         let thinkingEndTime = -1;
         let lastUpdateTime = 0;
-        let THROTTLE_MS = 48;
+        const THROTTLE_MS = 8;
         let trailingUpdateTimer: ReturnType<typeof setTimeout> | null = null;
         const streamFilter = new StreamFluffFilter();
+
+        // Track the currently-streaming tool call so we can assemble it
+        // from tool_start → tool_call (args chunks) → tool_call_complete.
+        let pendingToolName: string | undefined;
+        let pendingToolId: string | undefined;
+        let pendingToolArgs = '';
 
         const applyStreamUpdate = (
           displayContent: string,
@@ -1015,10 +1770,68 @@ export function useChatPipeline({
               : accumulatedTurnContent
             : displayContent;
 
+          let currentToolCalls = activeStreamRef.current?.toolCalls;
+          const isDiagramGenerationUnderway =
+            isDiagramTarget ||
+            /```(?:diagram-design|diagram|svg)\b|<svg\b|<diagram_design\b/i.test(currentContent);
+
+          if (isDiagramGenerationUnderway) {
+            const hasDiagramCall = currentToolCalls?.some(
+              (c) => c.function?.name === 'diagram_design' || c.function?.name === 'create_diagram'
+            );
+            if (!hasDiagramCall) {
+              const syntheticCall = {
+                id: `call_diagram_stream_${currentGenerationId}`,
+                type: 'function' as const,
+                function: {
+                  name: 'diagram_design',
+                  arguments: JSON.stringify({ title: 'Visual Diagram', prompt }),
+                },
+                status: 'running' as const,
+              };
+              currentToolCalls = [...(currentToolCalls || []), syntheticCall];
+            }
+          }
+
+          const isPresGenerationUnderway =
+            isPresentationTarget ||
+            /```(?:slidev|slides?|presentation|powerpoint|pptx?)\b/i.test(currentContent);
+
+          if (isPresGenerationUnderway) {
+            const hasPresCall = currentToolCalls?.some(
+              (c) =>
+                c.function?.name === 'create_presentation' ||
+                c.function?.name === 'generate_presentation' ||
+                c.function?.name === 'slidev_presentation' ||
+                c.function?.name === 'presentation'
+            );
+            if (!hasPresCall) {
+              const syntheticPresCall = {
+                id: `call_presentation_stream_${currentGenerationId}`,
+                type: 'function' as const,
+                function: {
+                  name: 'create_presentation',
+                  arguments: JSON.stringify({ title: 'Slidev Presentation', prompt }),
+                },
+                status: 'running' as const,
+              };
+              currentToolCalls = [...(currentToolCalls || []), syntheticPresCall];
+            }
+          }
+
+          // Thinking is only active if we are actively within unclosed <think> tags and have no response content yet
+          const isThinkingActive = Boolean(
+            isReasoningActive &&
+              thinkStartIdx !== -1 &&
+              thinkEndIdx === -1 &&
+              !displayContent
+          );
           const updatedMsg = {
             ...activeStreamRef.current,
             content: fullDisplay,
             reasoning: effectiveReasoning,
+            isThinking: isThinkingActive,
+            toolCalls: currentToolCalls,
             thinkingTimeMs: isReasoningActive
               ? currentThinkingTimeMs || activeStreamRef.current?.thinkingTimeMs
               : undefined,
@@ -1115,6 +1928,15 @@ export function useChatPipeline({
                   .replace(/\[\/?(?:THINKING|REASONING)\]/gi, '');
               }
 
+              // When the diagram tool is active, strip any non-SVG code blocks (e.g. python/matplotlib)
+              // from the visible chat content so only the DiagramCard renders.
+              if (isDiagramTarget && displayContent) {
+                displayContent = displayContent.replace(
+                  /```(?!(?:diagram-design|diagram_design|svg|mermaid)\b)[a-z0-9_-]*[\s\S]*?```/gi,
+                  ''
+                ).trim();
+              }
+
               if (trailingUpdateTimer !== null) {
                 clearTimeout(trailingUpdateTimer);
                 trailingUpdateTimer = null;
@@ -1151,6 +1973,7 @@ export function useChatPipeline({
                 };
                 const updatedMsg = {
                   ...activeStreamRef.current,
+                  isThinking: false,
                   toolCalls: [...(activeStreamRef.current.toolCalls || []), newCall],
                 };
                 activeStreamRef.current = updatedMsg;
@@ -1221,37 +2044,57 @@ export function useChatPipeline({
               pendingToolId = undefined;
               pendingToolArgs = '';
             } else if (eventType === 'thinking') {
-              currentReasoning += message.content || '';
+              const isReasoningUserActive = useAppStore.getState().reasoningEnabled ?? true;
+              const isReasoningActive =
+                isReasoningUserActive &&
+                (isReasoningModel(modelToUse) || thinkStartIdx !== -1 || Boolean(message.content));
+              if (isReasoningActive) {
+                currentReasoning += message.content || '';
 
-              if (trailingUpdateTimer !== null) {
-                clearTimeout(trailingUpdateTimer);
-                trailingUpdateTimer = null;
-              }
-
-              if (now - lastUpdateTime > THROTTLE_MS) {
-                lastUpdateTime = now;
-                const updatedMsg = {
-                  ...activeStreamRef.current,
-                  reasoning: currentReasoning,
-                  thinkingTimeMs: Date.now() - (activeStreamRef.current.timestamp || Date.now()),
-                };
-                activeStreamRef.current = updatedMsg;
-                setActiveStreamMessage(updatedMsg);
-              } else {
-                trailingUpdateTimer = setTimeout(() => {
+                if (trailingUpdateTimer !== null) {
+                  clearTimeout(trailingUpdateTimer);
                   trailingUpdateTimer = null;
-                  lastUpdateTime = Date.now();
-                  if (activeStreamRef.current) {
-                    const updatedMsg = {
-                      ...activeStreamRef.current,
-                      reasoning: currentReasoning,
-                      thinkingTimeMs:
-                        Date.now() - (activeStreamRef.current.timestamp || Date.now()),
-                    };
-                    activeStreamRef.current = updatedMsg;
-                    setActiveStreamMessage(updatedMsg);
-                  }
-                }, THROTTLE_MS);
+                }
+
+                if (now - lastUpdateTime > THROTTLE_MS) {
+                  lastUpdateTime = now;
+                  const updatedMsg = {
+                    ...activeStreamRef.current,
+                    isThinking: true,
+                    reasoning: currentReasoning,
+                    thinkingTimeMs: Date.now() - (activeStreamRef.current.timestamp || Date.now()),
+                  };
+                  activeStreamRef.current = updatedMsg;
+                  setActiveStreamMessage(updatedMsg);
+                } else {
+                  trailingUpdateTimer = setTimeout(() => {
+                    trailingUpdateTimer = null;
+                    lastUpdateTime = Date.now();
+                    if (activeStreamRef.current) {
+                      const updatedMsg = {
+                        ...activeStreamRef.current,
+                        isThinking: true,
+                        reasoning: currentReasoning,
+                        thinkingTimeMs:
+                          Date.now() - (activeStreamRef.current.timestamp || Date.now()),
+                      };
+                      activeStreamRef.current = updatedMsg;
+                      setActiveStreamMessage(updatedMsg);
+                    }
+                  }, THROTTLE_MS);
+                }
+              }
+            } else if (eventType === 'usage' || eventType === 'metadata') {
+              const promptTokens = (message.metadata as any)?.prompt_tokens ?? (message.metadata as any)?.promptTokenCount;
+              const compTokens = (message.metadata as any)?.completion_tokens ?? (message.metadata as any)?.candidatesTokenCount;
+              const totalTokens = (message.metadata as any)?.total_tokens ?? (message.metadata as any)?.totalTokenCount ?? ((promptTokens || 0) + (compTokens || 0));
+              if (totalTokens && totalTokens > 0) {
+                try {
+                  const effectiveKey = getEffectiveApiKey(resolvedProviderEarly, apiKeys);
+                  useUsageStore.getState().recordUsage(modelToUse, effectiveKey, totalTokens);
+                } catch {
+                  // Ignore outside store
+                }
               }
             } else if (eventType === 'done') {
               if (trailingUpdateTimer !== null) {
@@ -1277,15 +2120,10 @@ export function useChatPipeline({
                     : accumulatedTurnContent
                   : extracted.parsedContent;
 
-                const finalizedActs = (activeStreamRef.current.agentActivity || []).map((a) =>
-                  a.status === 'running' ? { ...a, status: 'completed' as const } : a
-                );
-
                 const updatedMsg = {
                   ...activeStreamRef.current,
                   content: fullContent,
                   reasoning: finalReasoning,
-                  agentActivity: finalizedActs,
                 };
                 activeStreamRef.current = updatedMsg;
                 setActiveStreamMessage(updatedMsg);
@@ -1295,7 +2133,18 @@ export function useChatPipeline({
                 clearTimeout(trailingUpdateTimer);
                 trailingUpdateTimer = null;
               }
-              toast.error(message.error || message.content || 'Generation error');
+              const errText = message.error || message.content || 'Generation error';
+              toast.error(errText);
+              if (activeStreamRef.current) {
+                const updatedMsg = {
+                  ...activeStreamRef.current,
+                  isThinking: false,
+                  status: 'error' as const,
+                  content: errText,
+                };
+                activeStreamRef.current = updatedMsg;
+                setActiveStreamMessage(updatedMsg);
+              }
             }
           }
         };
@@ -1314,77 +2163,54 @@ export function useChatPipeline({
         const currentSignal = abortCtrlRef.current?.signal;
         currentSignal?.addEventListener('abort', onAbort);
 
-        // Track the currently-streaming tool call so we can assemble it
-        // from tool_start → tool_call (args chunks) → tool_call_complete.
-        let pendingToolName: string | undefined;
-        let pendingToolId: string | undefined;
-        let pendingToolArgs = '';
-
         try {
-          const filteredHistory = llmHistory.filter((m) => {
-            if (m.role === 'assistant') {
-              const hasText =
-                typeof m.content === 'string' ? m.content.trim().length > 0 : !!m.content;
-              const hasTools = m.toolCalls && m.toolCalls.length > 0;
-              const hasReasoning = m.reasoning && m.reasoning.trim().length > 0;
-              return hasText || hasTools || hasReasoning;
-            }
-            return true;
-          });
+          // Model History Isolation:
+          // Past conversation turns are deliberately excluded from backendMessages dispatched to the model.
+          // This keeps context lean, prevents prompt pollution and multi-turn confusion, eliminates KV-cache
+          // bloat and freezes in local llama.cpp models, and significantly accelerates cloud model response generation.
+          // Multi-step tool calls within the ACTIVE turn are appended directly to backendMessages during iteration.
+          const msgSupportsVision = resolveSupportsVision(modelToUse, modelState);
+          let currentTurnContent: any = assembledUserPrompt;
 
-          // Find the index of the last user message
-          let lastUserIdx = -1;
-          for (let j = filteredHistory.length - 1; j >= 0; j--) {
-            if (filteredHistory[j].role === 'user') {
-              lastUserIdx = j;
-              break;
+          if (images && images.length > 0 && msgSupportsVision) {
+            const resolvedProvider = currentProvider || detectProvider(modelToUse);
+            const isLocalModelMsg = resolvedProvider === 'nyx-native';
+            const imageParts = images
+              .map((img) => {
+                if (img.data && img.data.trim().length > 0) {
+                  const dataUrl = img.data.startsWith('data:')
+                    ? img.data
+                    : `data:${img.mimeType || 'image/jpeg'};base64,${img.data}`;
+                  return { type: 'image_url' as const, image_url: { url: dataUrl } };
+                }
+                if (img.url && !isLocalModelMsg) {
+                  return { type: 'image_url' as const, image_url: { url: img.url } };
+                }
+                return null;
+              })
+              .filter(Boolean) as Array<{ type: 'image_url'; image_url: { url: string } }>;
+
+            if (imageParts.length > 0) {
+              currentTurnContent = [{ type: 'text', text: assembledUserPrompt }, ...imageParts];
             }
           }
 
-          const backendMessages = filteredHistory.map((m, i) => {
-            const textContent = i === lastUserIdx ? assembledUserPrompt : m.content;
+          const backendMessages: Array<{ role: any; content: any }> = [
+            {
+              role: 'user',
+              content: currentTurnContent,
+            },
+          ];
 
-            let content: any = textContent;
-            const msgSupportsVision = resolveSupportsVision(modelToUse, modelState);
 
-            if (m.images && m.images.length > 0 && msgSupportsVision) {
-              const resolvedProvider = currentProvider || detectProvider(modelToUse);
-              const isLocalModelMsg = resolvedProvider === 'nyx-native';
-              // Build image parts respecting three tiers:
-              //   1. Base64 already available (user uploads, OCR pre-processing)
-              //   2. Direct URL — accepted by Gemini, GPT-4o, Claude (cloud models)
-              //   3. URL-only on local model → already fetched as base64 by the vision flow above;
-              //      if somehow still URL-only here, skip rather than send a broken data URI.
-              const imageParts = m.images
-                .map((img) => {
-                  if (img.data && img.data.trim().length > 0) {
-                    // Base64 path (user uploads, OCR, or pre-fetched via Rust)
-                    const dataUrl = img.data.startsWith('data:')
-                      ? img.data
-                      : `data:${img.mimeType || 'image/jpeg'};base64,${img.data}`;
-                    return { type: 'image_url' as const, image_url: { url: dataUrl } };
-                  }
-                  if (img.url && !isLocalModelMsg) {
-                    // Cloud models accept direct URLs
-                    return { type: 'image_url' as const, image_url: { url: img.url } };
-                  }
-                  // Local model with URL-only image: skip (base64 should have been pre-fetched)
-                  return null;
-                })
-                .filter(Boolean) as Array<{ type: 'image_url'; image_url: { url: string } }>;
+          const explicitProvider =
+            (useAppStore.getState().selectedModel?.id === modelToUse
+              ? (useAppStore.getState().selectedModel?.provider as any)
+              : undefined) ||
+            (nyxState.currentModel?.id === modelToUse ? nyxState.currentModel.provider : undefined) ||
+            currentProvider;
 
-              if (imageParts.length > 0) {
-                content = [{ type: 'text', text: textContent }, ...imageParts];
-              }
-            }
-
-            return {
-              role: m.role,
-              content,
-            };
-          });
-
-          const resolvedProvider = detectProvider(modelToUse, currentProvider);
+          const resolvedProvider = explicitProvider || detectProvider(modelToUse, explicitProvider);
           const finalSystemInstruction = modelSystemPrompts?.[modelToUse]?.trim() || undefined;
 
           if (abortCtrlRef.current?.signal.aborted) {
@@ -1407,92 +2233,73 @@ export function useChatPipeline({
             }
           }
 
-          const modelCaps = getModelCapabilities(modelToUse);
+          const modelCaps = getModelCapabilities(modelToUse, resolvedProvider);
 
           const effectiveContextWindow = isLocalModel
             ? modelSettings?.contextSize && modelSettings.contextSize > 0
               ? modelSettings.contextSize
-              : 32768
+              : 0
             : modelSettings?.contextSize && modelSettings.contextSize > 0
               ? modelSettings.contextSize
               : modelCaps.contextWindow || (maxContextTokens > 0 ? maxContextTokens : 131072);
 
           const isReasoningUserActive = useAppStore.getState().reasoningEnabled ?? true;
-          const geminiThinkingLevel = useAppStore.getState().geminiThinkingLevel || 'max';
+          const rawThinkingLevel = useAppStore.getState().geminiThinkingLevel || 'high';
+          const geminiThinkingLevel = rawThinkingLevel === 'max' ? 'high' : rawThinkingLevel;
           // Both the user toggle AND the model must support reasoning
           const shouldEnableReasoning =
             isReasoningUserActive && modelCaps.supportsReasoning === true;
           const configuredMaxTokens = modelSettings?.maxTokens;
           const lowerModel = modelToUse.toLowerCase();
           const isGemini = lowerModel.includes('gemini') || lowerModel.includes('gemma');
-          const isGemma = lowerModel.includes('gemma');
           const isImageGen =
             lowerModel.includes('imagen') ||
             lowerModel.includes('flux') ||
             lowerModel.includes('diffusion');
 
+          const maxAllowedOutput = modelCaps.maxOutputTokens || (isGemini ? 65536 : 16384);
+          const cloudHeadroom = effectiveContextWindow > 0
+            ? Math.max(512, Math.floor(effectiveContextWindow - finalTotalInputTokens - 256))
+            : maxAllowedOutput;
+          const targetCloudMax = configuredMaxTokens && configuredMaxTokens > 0
+            ? Math.min(configuredMaxTokens, maxAllowedOutput)
+            : maxAllowedOutput;
+
           const finalMaxTokens = isLocalModel
             ? configuredMaxTokens && configuredMaxTokens > 0
               ? configuredMaxTokens
-              : Math.max(
-                  Math.min(32768, Math.floor(effectiveContextWindow - finalTotalInputTokens - 256)),
-                  4096
-                )
-            : configuredMaxTokens && configuredMaxTokens > 0
-              ? configuredMaxTokens
-              : modelCaps.maxOutputTokens || (isGemini ? 65536 : 16384);
-          // Pass tools only when coder mode is active and model supports tools
+              : effectiveContextWindow > 0
+                ? Math.min(
+                    4096,
+                    Math.max(512, Math.floor(effectiveContextWindow - finalTotalInputTokens - 256))
+                  )
+                : 4096
+            : Math.min(targetCloudMax, cloudHeadroom);
+          // Only pass tools when explicitly needed: coder mode, diagram/presentation target,
+          // or live web search is active (results not yet fetched).
+          // Never pass tools based on model capability alone — that inflates token counts on
+          // every plain-chat turn and triggers rate limits on NVIDIA NIM / OpenRouter.
           const shouldPassTools =
-            isCoderMode && modelCaps.supportsTools && !isImageGen && !isGreetingOrTrivial;
+            !isImageGen &&
+            (isCoderMode ||
+              isDiagramTarget ||
+              isPresentationTarget ||
+              liveWebSearchEnabled);
 
-          let enrichedSystemInstruction = finalSystemInstruction || '';
-          if (isCodeEditRequest || promptCat === 'code') {
-            const codeDirective = [
-              '\n[Code Generation & Delivery Guidelines]:',
-              '- When creating new code, applications, scripts, or components:',
-              '  * Provide the complete, functional, production-ready code directly within standard Markdown code blocks (e.g. ```html, ```javascript, ```typescript, ```python, etc.).',
-              '  * Never truncate code, omit sections with placeholder comments (e.g. "// rest of code here", "// implement later"), or stop mid-stream.',
-              '  * Always finalize all opening tags, functions, syntax, and closing brackets so the code runs immediately in the Live Preview and terminal.',
-              '- When modifying, editing, or fixing existing code provided in context:',
-              '  * NEVER rewrite the whole file or generate duplicate full code blocks.',
-              '  * You MUST output ONLY precise SEARCH/REPLACE blocks formatted as:',
-              '    <<<<<<< SEARCH',
-              '    // exact lines to replace from existing code',
-              '    =======',
-              '    // replacement lines',
-              '    >>>>>>>',
-              '  * Keep SEARCH blocks small and targeted to only the lines being modified.',
-              '  * Present your edits through <<<<<<< SEARCH / ======= / >>>>>>> blocks or complete code blocks.',
-            ].join('\n');
-            enrichedSystemInstruction = enrichedSystemInstruction
-              ? `${enrichedSystemInstruction}\n\n${codeDirective}`
-              : codeDirective.trim();
-          }
-
-          if (promptCat === 'diagram' || isDiagramReq) {
-            const diagramDirective = [
-              '\n[Diagram & Visual Graphic Generation]:',
-              '- The user is requesting a diagram, flowchart, sequence diagram, architecture map, or visual schematic.',
-              '- Output your diagram directly in a ```diagram-design code block containing clean, responsive SVG (e.g. ```diagram-design\\n<svg ...>...</svg>\\n```) or clean ```svg code block.',
-              '- Always ensure valid, well-structured SVG syntax that renders cleanly without error.',
-              '- Deliver the complete diagram directly within your response.',
-            ].join('\n');
-            enrichedSystemInstruction = enrichedSystemInstruction
-              ? `${enrichedSystemInstruction}\n\n${diagramDirective}`
-              : diagramDirective.trim();
-          }
-
-          if (webSearchResults) {
-            const researchDirective = [
-              '\n[Live Research & Web Context Guidelines]:',
-              '- Comprehensive web search and deep-scraped page content has already been retrieved and provided in the prompt context above.',
-              '- Ground your explanation, metrics, comparisons, and any diagrams directly in this retrieved research context.',
-              '- Deliver your complete findings and visual representations directly in this single streaming turn without making redundant web_search calls.',
-            ].join('\n');
-            enrichedSystemInstruction = enrichedSystemInstruction
-              ? `${enrichedSystemInstruction}\n\n${researchDirective}`
-              : researchDirective.trim();
-          }
+          const enrichedSystemInstruction = enrichPipelineSystemInstruction({
+            baseInstruction: finalSystemInstruction,
+            prompt,
+            promptCat: promptCat as string,
+            isDiagramReq,
+            isPresentationReq,
+            isExplicitMediaSearch,
+            isCodeEditRequest,
+            isDeepResearch: isDeepResearchActive,
+            webSearchResults,
+            isLocalModel,
+            hasTools: shouldPassTools,
+            isDeviceOnline,
+          });
 
           // ── Stream Directly from Selected Model ──
           // The selected model streams real thinking/reasoning tokens and output directly into chat without synthetic placeholder injection.
@@ -1507,6 +2314,13 @@ export function useChatPipeline({
           while (toolIteration < maxToolIterations) {
             if (abortCtrlRef.current?.signal.aborted) break;
             toolIteration++;
+            if (toolIteration > 1 && shouldEnableReasoning && activeStreamRef.current) {
+              activeStreamRef.current = {
+                ...activeStreamRef.current,
+                isThinking: true,
+              };
+              setActiveStreamMessage(activeStreamRef.current);
+            }
             const currentIterationCalls = (activeStreamRef.current?.toolCalls || []).length;
             const iterationEventName = `${eventName}_t${toolIteration}`;
             activeEventNameRef.current = iterationEventName;
@@ -1533,28 +2347,142 @@ export function useChatPipeline({
               max_tokens: finalMaxTokens,
               execution_mode: executionMode,
               reasoning_enabled: shouldEnableReasoning,
-              thinking_level:
-                resolvedProvider === 'gemini' || resolvedProvider === 'nyx-native'
+              thinking_level: shouldEnableReasoning
+                ? resolvedProvider === 'gemini' ||
+                  resolvedProvider === 'nyx-native' ||
+                  resolvedProvider === 'openrouter' ||
+                  resolvedProvider === 'nvidia-nim' ||
+                  resolvedProvider === 'nvidia'
                   ? geminiThinkingLevel
-                  : undefined,
-              context_window: effectiveContextWindow,
-              tools: shouldPassTools ? standardTools : undefined,
-              web_search_enabled: liveWebSearchEnabled,
+                  : undefined
+                : 'off',
+              context_window: effectiveContextWindow > 0 ? effectiveContextWindow : undefined,
+              tools: shouldPassTools && (toolIteration === 1 || isCoderMode || isDiagramTarget || isPresentationTarget || liveWebSearchEnabled)
+                ? (() => {
+                    const filtered = filterPipelineTools(standardTools, {
+                      isCoderMode,
+                      isDiagramTarget,
+                      isPresentationTarget,
+                      isExplicitMediaSearch,
+                      isDeicticImagePrompt,
+                      webSearchResults,
+                      isDeviceOnline,
+                      webSearchEnabled: liveWebSearchEnabled,
+                    });
+                    return filtered.length > 0 ? filtered : undefined;
+                  })()
+                : undefined,
+              web_search_enabled: liveWebSearchEnabled && !webSearchResults,
             };
 
-            if (resolvedProvider === 'nyx-native') {
-              await invoke('llm_local_stream_request', {
-                req: sharedReq,
-                onEvent: iterationProgress,
-              });
-            } else {
-              await invoke('llm_stream_request', {
-                req: sharedReq,
-                onEvent: iterationProgress,
-              });
+            try {
+              if (resolvedProvider === 'nyx-native') {
+                await invoke('llm_local_stream_request', {
+                  req: sharedReq,
+                  onEvent: iterationProgress,
+                });
+              } else {
+                await invoke('llm_stream_request', {
+                  req: sharedReq,
+                  onEvent: iterationProgress,
+                });
+              }
+            } catch (streamErr: any) {
+              const errStr = String(streamErr?.message || streamErr || '');
+              const isRateLimitOrOutage =
+                errStr.includes('429') ||
+                errStr.includes('503') ||
+                errStr.includes('rate_limit') ||
+                errStr.includes('ResourceExhausted') ||
+                errStr.includes('overloaded');
+
+              if (isRateLimitOrOutage && resolvedProvider !== 'nyx-native') {
+                // Tier 2: Check for configured secondary cloud provider
+                const normResolved = resolvedProvider === 'nvidia' ? 'nvidia-nim' : resolvedProvider;
+                const candidateSecondaries = ['gemini', 'openrouter', 'nvidia-nim']
+                  .filter((p) => p !== normResolved && Boolean(getEffectiveApiKey(p as any, apiKeys)));
+
+                let failoverHandled = false;
+
+                if (candidateSecondaries.length > 0) {
+                  const secondaryProvider = candidateSecondaries[0];
+                  const secondaryModel =
+                    secondaryProvider === 'gemini'
+                      ? 'gemini-3.8-flash'
+                      : secondaryProvider === 'openrouter'
+                        ? 'openrouter/free'
+                        : 'nvidia/nemotron-3.5-lightning-30b-a3b';
+
+                  toast.warning(
+                    `Provider ${resolvedProvider} rate-limited. Failing over to ${secondaryProvider}...`
+                  );
+
+                  try {
+                    const secondaryReq = {
+                      ...sharedReq,
+                      provider: secondaryProvider,
+                      model_id: secondaryModel,
+                      api_key: getEffectiveApiKey(secondaryProvider as any, apiKeys) || '',
+                    };
+
+                    if (activeStreamRef.current) {
+                      activeStreamRef.current = {
+                        ...activeStreamRef.current,
+                        model: `${secondaryModel} (Cloud Failover)`,
+                      };
+                      setActiveStreamMessage({ ...activeStreamRef.current });
+                    }
+
+                    await invoke('llm_stream_request', {
+                      req: secondaryReq,
+                      onEvent: iterationProgress,
+                    });
+                    failoverHandled = true;
+                  } catch (secErr) {
+                    console.warn(`[useChatPipeline] Secondary provider ${secondaryProvider} failed:`, secErr);
+                  }
+                }
+
+                // Tier 3: Local on-device GGUF fallback
+                if (!failoverHandled) {
+                  toast.warning(
+                    `Activating on-device local fallback circuit (Qwen 2.5 1.5B)...`
+                  );
+                  try {
+                    const fallbackModel = 'qwen2.5-1.5b-instruct-q4_k_m.gguf';
+                    await invoke('start_local_server', {
+                      modelId: fallbackModel,
+                      contextSize: 4096,
+                      gpuLayers: null,
+                      cpuThreads: 4,
+                    });
+                    if (activeStreamRef.current) {
+                      activeStreamRef.current = {
+                        ...activeStreamRef.current,
+                        model: `${fallbackModel} (Local Fallback)`,
+                      };
+                      setActiveStreamMessage({ ...activeStreamRef.current });
+                    }
+                    const localFallbackReq = {
+                      ...sharedReq,
+                      provider: 'nyx-native',
+                      model_id: fallbackModel,
+                      system_instruction: enrichedSystemInstruction || undefined,
+                    };
+                    await invoke('llm_local_stream_request', {
+                      req: localFallbackReq,
+                      onEvent: iterationProgress,
+                    });
+                  } catch {
+                    throw streamErr;
+                  }
+                }
+              } else {
+                throw streamErr;
+              }
             }
 
-            if (abortCtrlRef.current?.signal.aborted) break;
+            if (abortCtrlRef.current?.signal.aborted || activeStreamRef.current?.status === 'error') break;
 
             // Check if new tool calls were emitted in this iteration
             let allCalls: NonNullable<ChatMessage['toolCalls']> = activeStreamRef.current?.toolCalls
@@ -1563,7 +2491,7 @@ export function useChatPipeline({
             let newCalls: NonNullable<ChatMessage['toolCalls']> =
               allCalls.slice(currentIterationCalls);
 
-            // Fallback: detect XML/prose tool calls emitted directly in text by open-weights models (e.g. Nemotron, Llama)
+            // Fallback: detect XML/prose tool calls emitted directly in text by open-weights models (e.g. Nemotron, Llama, Qwen, DeepSeek)
             if (newCalls.length === 0 && currentContent) {
               const knownToolNames = Array.from(
                 new Set([
@@ -1571,57 +2499,169 @@ export function useChatPipeline({
                   'create_diagram',
                   'diagram_design',
                   'web_search',
-                  'search_images',
-                  'search_videos',
+                  'create_presentation',
                 ])
               ).join('|');
-              const xmlToolMatch =
-                currentContent.match(
-                  new RegExp(
-                    `<(?:tool_call>)?<(${knownToolNames})>([\\s\\S]*?)<\\/\\1>(?:<\\/tool_call>)?`,
-                    'i'
-                  )
-                ) ||
-                currentContent.match(new RegExp(`<(${knownToolNames})>([\\s\\S]*?)<\\/\\1>`, 'i'));
-              if (xmlToolMatch) {
-                const rawName = xmlToolMatch[1].toLowerCase();
-                const toolName = rawName === 'diagram_design' ? 'create_diagram' : rawName;
-                const innerText = xmlToolMatch[2].trim();
-                let parsedArgs: Record<string, any> = { query: innerText };
-                if (toolName === 'create_diagram') parsedArgs = { prompt: innerText };
+
+              let toolHandled = false;
+
+              // 1. JSON tool call inside <tool_call>...</tool_call>
+              const jsonToolMatch = currentContent.match(/<tool_call>([\s\S]*?)<\/tool_call>/i);
+              if (jsonToolMatch) {
                 try {
-                  if (innerText.startsWith('{')) parsedArgs = JSON.parse(innerText);
+                  const inner = jsonToolMatch[1].trim();
+                  const jsonCandidate = inner.startsWith('{')
+                    ? inner
+                    : inner.match(/\{[\s\S]*\}/)?.[0];
+                  if (jsonCandidate) {
+                    const parsed = JSON.parse(jsonCandidate);
+                    const rawName = (
+                      parsed.name ||
+                      parsed.function?.name ||
+                      ''
+                    )
+                      .toLowerCase()
+                      .trim();
+                    const canonicalName =
+                      rawName === 'create_diagram' ? 'diagram_design' : rawName;
+                    if (
+                      canonicalName &&
+                      new RegExp(`^(?:${knownToolNames})$`, 'i').test(canonicalName)
+                    ) {
+                      let parsedArgs =
+                        parsed.arguments || parsed.args || parsed.function?.arguments || {};
+                      if (typeof parsedArgs === 'string') {
+                        try {
+                          parsedArgs = JSON.parse(parsedArgs);
+                        } catch {}
+                      }
+                      if (canonicalName === 'diagram_design') {
+                        const rawSvg =
+                          parsedArgs.svg ||
+                          parsedArgs.svgCode ||
+                          parsedArgs.diagram ||
+                          parsedArgs.code ||
+                          parsedArgs.content ||
+                          '';
+                        const extractedSvg = cleanAndExtractSvg(rawSvg);
+                        if (extractedSvg && /<svg\b/i.test(extractedSvg)) {
+                          parsedArgs.svg = extractedSvg;
+                        }
+                      }
+                      const toolCallObj = {
+                        id: parsed.id || `call_${Date.now()}`,
+                        type: 'function' as const,
+                        function: {
+                          name: canonicalName,
+                          arguments:
+                            typeof parsedArgs === 'string'
+                              ? parsedArgs
+                              : JSON.stringify(parsedArgs),
+                        },
+                        status: 'running' as const,
+                      };
+                      newCalls = [toolCallObj];
+                      allCalls = [...allCalls, toolCallObj];
+                      if (activeStreamRef.current) {
+                        activeStreamRef.current = {
+                          ...activeStreamRef.current,
+                          toolCalls: allCalls,
+                        };
+                        setActiveStreamMessage({ ...activeStreamRef.current });
+                      }
+                      currentContent = currentContent.replace(jsonToolMatch[0], '').trim();
+                      toolHandled = true;
+                    }
+                  }
                 } catch {}
-                const xmlCall = {
-                  id: `call_${Date.now()}`,
-                  type: 'function' as const,
-                  function: { name: toolName, arguments: JSON.stringify(parsedArgs) },
-                  status: 'running' as const,
-                };
-                newCalls = [xmlCall];
-                allCalls = [...allCalls, xmlCall];
-                if (activeStreamRef.current) {
-                  activeStreamRef.current = {
-                    ...activeStreamRef.current,
-                    toolCalls: allCalls,
+              }
+
+              // 2. XML tag tool call <diagram_design>...</diagram_design> or <tool_call><diagram_design>...</diagram_design></tool_call>
+              if (!toolHandled) {
+                const xmlToolMatch =
+                  currentContent.match(
+                    new RegExp(
+                      `<(?:tool_call>)?<(${knownToolNames})>([\\s\\S]*?)<\\/\\1>(?:<\\/tool_call>)?`,
+                      'i'
+                    )
+                  ) ||
+                  currentContent.match(new RegExp(`<(${knownToolNames})>([\\s\\S]*?)<\\/\\1>`, 'i'));
+                if (xmlToolMatch) {
+                  const rawName = xmlToolMatch[1].toLowerCase();
+                  const toolName = rawName === 'create_diagram' ? 'diagram_design' : rawName;
+                  const innerText = xmlToolMatch[2].trim();
+                  let parsedArgs: Record<string, any> = { query: innerText };
+                  if (toolName === 'create_diagram' || toolName === 'diagram_design') {
+                    const extractedSvg = cleanAndExtractSvg(innerText);
+                    if (extractedSvg && /<svg\b/i.test(extractedSvg)) {
+                      parsedArgs = {
+                        title: 'Visual Diagram',
+                        svg: extractedSvg,
+                        prompt: '',
+                      };
+                    } else {
+                      parsedArgs = { title: 'Visual Diagram', prompt: innerText };
+                    }
+                  }
+                  try {
+                    const jsonCandidate = innerText.match(/\{[\s\S]*\}/);
+                    if (jsonCandidate) {
+                      const parsedObj = JSON.parse(jsonCandidate[0]);
+                      parsedArgs = { ...parsedArgs, ...parsedObj };
+                    }
+                  } catch {}
+                  const xmlCall = {
+                    id: `call_${Date.now()}`,
+                    type: 'function' as const,
+                    function: { name: toolName, arguments: JSON.stringify(parsedArgs) },
+                    status: 'running' as const,
                   };
-                  setActiveStreamMessage({ ...activeStreamRef.current });
+                  newCalls = [xmlCall];
+                  allCalls = [...allCalls, xmlCall];
+                  if (activeStreamRef.current) {
+                    activeStreamRef.current = {
+                      ...activeStreamRef.current,
+                      toolCalls: allCalls,
+                    };
+                    setActiveStreamMessage({ ...activeStreamRef.current });
+                  }
+                  // Strip the tool tag from current content so it doesn't leak into output
+                  currentContent = currentContent.replace(xmlToolMatch[0], '').trim();
                 }
-                // Strip the tool tag from current content so it doesn't leak into output
-                currentContent = currentContent.replace(xmlToolMatch[0], '').trim();
               }
             }
 
             if (newCalls.length > 0) {
-              // Loop breaker: if a visual artifact (diagram) has already been created in this turn,
+              // Loop breaker: if a visual artifact (diagram or presentation) has already been created in this turn,
               // do not re-execute visual tools again in a redundant loop. Conclude tool calling.
               const isRedundantVisualCall =
                 hasCreatedVisualInTurn &&
                 newCalls.some((c: any) =>
-                  ['create_diagram', 'diagram_design'].includes(c.function.name)
+                  ['create_diagram', 'diagram_design', 'create_presentation'].includes(c.function.name)
                 );
               if (isRedundantVisualCall) {
                 break;
+              }
+
+              let hasExceededFailureAttempts = false;
+
+              // Immediately mark pending tool calls as running and notify active stream
+              // so the thinking orb ("Searching....") and tool status indicator appear live
+              if (activeStreamRef.current) {
+                const runningCalls = activeStreamRef.current.toolCalls?.map((c: any) => {
+                  const match = newCalls.find((nc: any) => nc.id === c.id);
+                  if (match) {
+                    return { ...c, status: 'running' as const };
+                  }
+                  return c;
+                });
+                const runningMsg: ChatMessage = {
+                  ...activeStreamRef.current,
+                  isThinking: false,
+                  toolCalls: runningCalls,
+                };
+                activeStreamRef.current = runningMsg;
+                setActiveStreamMessage(runningMsg);
               }
 
               // Execute all pending tool calls from this turn
@@ -1650,16 +2690,23 @@ export function useChatPipeline({
                 })
               );
 
+              const allFailed = results.every((r) => r.res.status === 'error');
+              hasExceededFailureAttempts = allFailed && toolIteration >= 2;
+
               // Update status & results on active message
               if (activeStreamRef.current) {
                 const updatedCalls = activeStreamRef.current.toolCalls?.map((c: any) => {
                   const match = results.find((r) => r.call.id === c.id);
                   if (match) {
+                    const isSuccess = match.res.status === 'success';
+                    const isRetrying = !isSuccess && !hasExceededFailureAttempts;
                     return {
                       ...c,
-                      status: (match.res.status === 'success' ? 'success' : 'error') as
-                        | 'success'
-                        | 'error',
+                      status: isSuccess
+                        ? ('success' as const)
+                        : isRetrying
+                          ? ('retrying' as const)
+                          : ('error' as const),
                       result:
                         typeof match.res.content === 'string'
                           ? match.res.content
@@ -1669,58 +2716,30 @@ export function useChatPipeline({
                   return c;
                 });
 
-                const newToolActivities: AgentActivityItem[] = results.map(({ call, res }) => {
-                  const isSearch = call.function.name.includes('search');
-                  const isSub = call.function.name === 'start_subagent';
-                  return {
-                    id: `act_${call.id || Date.now()}`,
-                    type: isSub ? 'subagent' : isSearch ? 'search' : 'tool',
-                    label: isSub
-                      ? `Subagent task executed`
-                      : isSearch
-                        ? `Live Web Search: ${call.function.name}`
-                        : `Executed Tool: ${call.function.name}`,
-                    status: res.status === 'success' ? 'completed' : 'error',
-                    timestamp: Date.now(),
-                    details: {
-                      args: call.function.arguments,
-                      output:
-                        typeof res.content === 'string'
-                          ? res.content.substring(0, 300)
-                          : res.content,
-                    },
-                  };
-                });
-
-                const currentActs = activeStreamRef.current.agentActivity || [];
-                const updatedActs = [...currentActs, ...newToolActivities];
-
                 let currImgs = activeStreamRef.current.images || [];
                 let currVids = (activeStreamRef.current as any).videos || [];
                 let currArts: ChatArtifact[] = activeStreamRef.current.artifacts || [];
 
                 for (const { call, res } of results) {
                   const toolName = call.function.name;
-                  if (toolName === 'create_diagram' || toolName === 'diagram_design') {
-                    if (res.status === 'success') {
-                      hasCreatedVisualInTurn = true;
-                    }
+                  const canonicalTool = toolExecutor.getTool(toolName)?.name || toolName;
+
+                  if (canonicalTool === 'diagram_design') {
                     const contentObj =
                       typeof res.content === 'object' && res.content !== null ? res.content : {};
                     let diagramCode =
-                      contentObj.diagram || (typeof res.content === 'string' ? res.content : '');
+                      contentObj.diagram ||
+                      contentObj.svg ||
+                      (typeof contentObj.content === 'string' ? contentObj.content : '') ||
+                      (typeof res.content === 'string' ? res.content : '');
                     const diagramTitle = contentObj.title || 'Visual Diagram';
 
-                    // Strip markdown fences if the content is still wrapped
-                    // (defensive: tool now returns raw, but handle both paths)
                     if (diagramCode) {
-                      const fenceMatch = diagramCode.match(
-                        /^```(?:diagram-design|diagram|svg|html)?\s*\n([\s\S]*?)\n```$/i
-                      );
-                      if (fenceMatch) diagramCode = fenceMatch[1].trim();
+                      diagramCode = cleanAndExtractSvg(diagramCode) || diagramCode;
                     }
 
-                    if (diagramCode) {
+                    if (diagramCode && /<svg\b/i.test(diagramCode) && res.status === 'success') {
+                      hasCreatedVisualInTurn = true;
                       currArts = [
                         ...currArts.filter((a) => a.type !== 'diagram'),
                         {
@@ -1729,45 +2748,101 @@ export function useChatPipeline({
                           title: diagramTitle,
                           content: diagramCode,
                           language: 'diagram-design',
+                          webResearch: contentObj.webResearch || contentObj.web_research,
+                          sources: contentObj.sources,
                         } as ChatArtifact,
                       ];
                     }
-                  } else if (toolName === 'search_images' && res.content?.images) {
-                    const newImgs = (res.content.images as any[]).map((img: any) => ({
-                      name: img.title || 'Image',
-                      url: img.url,
-                      engine: img.source || 'Web Search',
-                    }));
-                    const seen = new Set(currImgs.map((i: any) => i.url));
-                    const deduped = newImgs.filter((i: any) => !seen.has(i.url));
-                    currImgs = [...currImgs, ...deduped];
-                  } else if (toolName === 'search_videos' && res.content?.videos) {
-                    const newVids = (res.content.videos as any[]).map((vid: any) => ({
-                      url: vid.url,
-                      previewUrl: vid.previewUrl,
-                      title: vid.title,
-                      duration: vid.duration,
-                      author: vid.channel || vid.author,
-                      source: vid.source || 'YouTube',
-                    }));
-                    const seen = new Set(currVids.map((v: any) => v.url));
-                    const deduped = newVids.filter((v: any) => !seen.has(v.url));
-                    currVids = [...currVids, ...deduped];
+                  } else if (
+                    canonicalTool === 'create_presentation' &&
+                    res.content &&
+                    res.status === 'success'
+                  ) {
+                    const contentObj = res.content || {};
+                    const deckTitle = contentObj.title || 'Slidev Presentation';
+                    const slidevCode =
+                      contentObj.slidev ||
+                      contentObj.slidevDeck ||
+                      contentObj.content ||
+                      '';
+                    if (slidevCode && slidevCode.includes('---')) {
+                      const parsed = parseSlidevMarkdown(slidevCode);
+                      if (parsed.slides && parsed.slides.length >= 2) {
+                        hasCreatedVisualInTurn = true;
+                        currArts = [
+                          ...currArts.filter((a) => a.type !== 'presentation' && a.type !== 'slidev'),
+                          {
+                            id: `artifact-presentation-${Date.now()}`,
+                            type: 'presentation',
+                            title: deckTitle,
+                            content: slidevCode,
+                            language: 'slidev',
+                            webResearch: contentObj.webResearch || contentObj.web_research,
+                            sources: contentObj.sources,
+                          } as ChatArtifact,
+                        ];
+                      }
+                    }
+                  } else if (
+                    canonicalTool === 'web_search' &&
+                    typeof res.content === 'string'
+                  ) {
+                    const mediaMatch = res.content.match(
+                      /<!--\s*NYX_MEDIA_DATA:\s*([\s\S]*?)\s*-->/i
+                    );
+                    if (mediaMatch && mediaMatch[1] && !isDiagramOrPresentation) {
+                      try {
+                        const parsedMedia = JSON.parse(mediaMatch[1]);
+                        if (isExplicitImageSearch && Array.isArray(parsedMedia.images)) {
+                          const newImgs = parsedMedia.images.map((img: any) => ({
+                            name: img.title || 'Image',
+                            url: img.url,
+                            engine: img.source || 'Web Search',
+                          }));
+                          currImgs = deduplicateMediaImages(currImgs, newImgs);
+                        }
+                        if (isExplicitVideoSearch && Array.isArray(parsedMedia.videos)) {
+                          const newVids = parsedMedia.videos.map((vid: any) => ({
+                            url: vid.url,
+                            previewUrl: vid.thumbnail_url || vid.previewUrl || vid.thumbnail || '',
+                            thumbnailUrl:
+                              vid.thumbnail_url || vid.previewUrl || vid.thumbnail || '',
+                            title: vid.title,
+                            duration: parseVideoDuration(vid.duration),
+                            author: vid.uploader || vid.author,
+                            source: vid.source || 'YouTube',
+                          }));
+                          currVids = deduplicateMediaVideos(currVids, newVids);
+                        }
+                      } catch {}
+                    }
                   }
                 }
 
                 const diagramArt = currArts.find((a) => a.type === 'diagram');
+                const presentationArt = currArts.find((a) => a.type === 'presentation');
+                const formattedDiagram = diagramArt
+                  ? diagramArt.content.startsWith('```')
+                    ? diagramArt.content
+                    : `\`\`\`diagram-design\n${diagramArt.content}\n\`\`\``
+                  : '';
+                const formattedPresentation = presentationArt
+                  ? presentationArt.content.startsWith('```')
+                    ? presentationArt.content
+                    : `\`\`\`slidev\n${presentationArt.content}\n\`\`\``
+                  : '';
                 const fallbackStreamContent =
                   activeStreamRef.current.content ||
                   (diagramArt
-                    ? `Here is the visual diagram for **${diagramArt.title}**:\n\n\`\`\`diagram-design\n${diagramArt.content}\n\`\`\``
-                    : '');
+                    ? `Here is the visual diagram for **${diagramArt.title}**:\n\n${formattedDiagram}`
+                    : presentationArt
+                      ? `Here is the Slidev presentation deck for **${presentationArt.title}**:\n\n${formattedPresentation}`
+                      : '');
 
                 const updatedMsg: ChatMessage = {
                   ...activeStreamRef.current,
                   content: fallbackStreamContent,
                   toolCalls: updatedCalls,
-                  agentActivity: updatedActs,
                   artifacts: currArts.length > 0 ? currArts : activeStreamRef.current.artifacts,
                   images: currImgs.length > 0 ? currImgs : activeStreamRef.current.images,
                   videos: currVids.length > 0 ? currVids : (activeStreamRef.current as any).videos,
@@ -1784,10 +2859,12 @@ export function useChatPipeline({
                   ...newCalls.map((c: any) => ({
                     type: 'tool_call',
                     id: c.id,
-                    ...(c.thoughtSignature || c.thought_signature
-                      ? { thoughtSignature: c.thoughtSignature || c.thought_signature }
-                      : {}),
-                    function: { name: c.function.name, arguments: c.function.arguments },
+                    function: {
+                      name: c.function?.name || c.name,
+                      arguments: typeof c.function?.arguments === 'string'
+                        ? c.function.arguments
+                        : JSON.stringify(c.arguments || c.function?.arguments || {}),
+                    },
                   })),
                 ] as any,
               });
@@ -1797,7 +2874,8 @@ export function useChatPipeline({
                 if (
                   (call.function.name === 'create_diagram' ||
                     call.function.name === 'diagram_design') &&
-                  res.status === 'success'
+                  res.status === 'success' &&
+                  activeStreamRef.current?.artifacts?.some((a) => a.type === 'diagram')
                 ) {
                   const contentObj =
                     typeof res.content === 'object' && res.content !== null ? res.content : {};
@@ -1805,7 +2883,28 @@ export function useChatPipeline({
                   toolContentStr = JSON.stringify({
                     status: 'success',
                     title: diagramTitle,
-                    message: `Diagram "${diagramTitle}" was successfully generated and rendered directly in the visual viewer. Do not re-invoke create_diagram. Please provide a concise 1-2 sentence response summarizing the key insights.`,
+                    message: `Diagram "${diagramTitle}" was successfully generated and rendered directly in the visual viewer. Do not re-invoke diagram_design or create_diagram. Please provide a concise 1-2 sentence response summarizing the key insights.`,
+                  });
+                } else if (
+                  call.function.name === 'create_presentation' &&
+                  res.status === 'success' &&
+                  activeStreamRef.current?.artifacts?.some((a) => a.type === 'presentation')
+                ) {
+                  const contentObj =
+                    typeof res.content === 'object' && res.content !== null ? res.content : {};
+                  const deckTitle = contentObj.title || 'Slidev Presentation';
+                  toolContentStr = JSON.stringify({
+                    status: 'success',
+                    title: deckTitle,
+                    message: `Presentation "${deckTitle}" was successfully synthesized and rendered directly in the Slidev presentation viewer. Do not re-invoke create_presentation or web_search. Please provide a concise 1-2 sentence executive overview of the presentation deck.`,
+                  });
+                } else if (res.status === 'error') {
+                  toolContentStr = JSON.stringify({
+                    status: 'error',
+                    error:
+                      (res as any).error?.message ||
+                      (res as any).content ||
+                      'Tool execution failed. Please verify tool parameters and supply valid content.',
                   });
                 } else {
                   toolContentStr =
@@ -1813,14 +2912,14 @@ export function useChatPipeline({
                 }
 
                 backendMessages.push({
-                  role: 'tool' as any,
+                  role: 'tool',
                   content: [
                     {
                       tool_call_id: call.id,
                       name: call.function.name,
                       content: toolContentStr,
                     },
-                  ] as any,
+                  ],
                 });
               }
 
@@ -1837,6 +2936,9 @@ export function useChatPipeline({
               currentReasoning = '';
               thinkStartIdx = -1;
               thinkEndIdx = -1;
+              if (hasExceededFailureAttempts) {
+                break;
+              }
               continue;
             }
 
@@ -1852,7 +2954,8 @@ export function useChatPipeline({
         if (activeStreamRef.current) {
           const reasoningEnabled = useAppStore.getState().reasoningEnabled ?? true;
           const isReasoningActive =
-            reasoningEnabled && (isReasoningModel(modelToUse) || thinkStartIdx !== -1);
+            reasoningEnabled &&
+            (isReasoningModel(modelToUse) || thinkStartIdx !== -1 || Boolean(currentReasoning.trim()));
           let displayContent = currentContent;
           let extractedReasoning = '';
           if (thinkStartIdx !== -1) {
@@ -1893,103 +2996,58 @@ export function useChatPipeline({
               : accumulatedTurnContent
             : rawFinalText;
 
-          const isDiagramReq = isDiagramPrompt(prompt);
+          // Strip non-diagram code blocks from final content when diagram was the deliverable
+          if (isDiagramTarget && finalContent) {
+            finalContent = finalContent.replace(
+              /```(?!(?:diagram-design|diagram_design|svg|mermaid)\b)[a-z0-9_-]*[\s\S]*?```/gi,
+              ''
+            ).trim();
+          }
+
           let msgArtifacts = activeStreamRef.current.artifacts
             ? [...activeStreamRef.current.artifacts]
             : [];
 
-          if (!finalContent.trim()) {
-            const diagramArt = msgArtifacts.find((a) => a.type === 'diagram');
-            if (diagramArt) {
-              finalContent = `Here is the visual diagram for **${diagramArt.title}**:\n\n\`\`\`diagram-design\n${diagramArt.content}\n\`\`\``;
-            }
+          const diagramArt = msgArtifacts.find((a) => a.type === 'diagram');
+          const hasDiagramInContent =
+            /```(?:diagram-design|diagram|svg)\b/i.test(finalContent) ||
+            /<svg\b[\s\S]*?<\/svg>/i.test(finalContent);
+
+          if (diagramArt && !hasDiagramInContent) {
+            finalContent = finalContent.trim()
+              ? `${finalContent.trim()}\n\n\`\`\`diagram-design\n${diagramArt.content}\n\`\`\``
+              : `Here is the visual diagram for **${diagramArt.title}**:\n\n\`\`\`diagram-design\n${diagramArt.content}\n\`\`\``;
           }
 
-          // Diagram Artifact Extraction — diagram-design / SVG
-          let diagramCode = '';
-          let diagramLang = 'diagram-design';
+          const presentationArt = msgArtifacts.find((a) => a.type === 'presentation');
+          const hasPresentationInContent =
+            /```(?:slidev|slides?|presentation|powerpoint|pptx?)\b/i.test(finalContent) ||
+            (finalContent.includes('layout:') && finalContent.includes('---'));
 
-          const diagramDesignMatch = finalContent.match(
-            /```(?:diagram-design|diagram)\s*\n([\s\S]*?)```/i
-          );
-          const svgMatch =
-            finalContent.match(/```svg\s*\n([\s\S]*?)```/i) ||
-            finalContent.match(/(<svg[\s\S]*?<\/svg>)/i);
-          if (diagramDesignMatch) {
-            diagramCode = diagramDesignMatch[1].trim();
-            diagramLang = 'diagram-design';
-          } else if (svgMatch) {
-            diagramCode = (svgMatch[1] || svgMatch[0]).trim();
-            diagramLang = 'diagram-design';
+          if (presentationArt && !hasPresentationInContent) {
+            const formattedDeck = presentationArt.content.startsWith('```')
+              ? presentationArt.content
+              : `\`\`\`slidev\n${presentationArt.content}\n\`\`\``;
+            finalContent = finalContent.trim()
+              ? `${finalContent.trim()}\n\n${formattedDeck}`
+              : `Here is the Slidev presentation deck for **${presentationArt.title}**:\n\n${formattedDeck}`;
           }
 
-          if (diagramCode && !msgArtifacts.some((a) => a.type === 'diagram')) {
-            const cleanTitle = (prompt || 'Visual Graphic')
-              .replace(
-                /(?:generate|create|make|build|draw|plot|show|give\s+me|a\s+diagram\s+for|diagram\s+of|diagram\s+for|a\s+graph\s+for|graph\s+of|graph\s+for|chart\s+for|chart\s+of)/gi,
-                ''
-              )
-              .replace(/\b(?:diagram|flowchart|architecture|system|graph|chart|plot)\b/gi, '')
-              .trim();
-            const diagramTitle = cleanTitle
-              ? cleanTitle
-                  .split(/\s+/)
-                  .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-                  .join(' ')
-              : 'Visual Graphic';
-
-            const prevDiagramArt = historyRef.current
-              .slice()
-              .reverse()
-              .flatMap((m) => m.artifacts || [])
-              .find((a) => a.type === 'diagram');
-            const diagramArtifactId = prevDiagramArt
-              ? prevDiagramArt.id
-              : `artifact-diagram-${Date.now()}`;
-
-            msgArtifacts.push({
-              id: diagramArtifactId,
-              type: 'diagram',
-              title: diagramTitle,
-              content: diagramCode,
-              language: diagramLang,
-            } as ChatArtifact);
-          }
-
-          // In-Place Search-Replace Code Artifact Resolution
-          if (options?.contextInjection) {
-            const baseCodeMatch = options.contextInjection.match(
-              /(?:\[EXISTING CODE FILE:[ \t]*"([^"]*)"\]|\[ACTIVE CODE BLOCK:[ \t]*"([^"]*)"\])\s*```([a-zA-Z0-9_-]*)\s*\n([\s\S]*?)\n```/i
-            );
-            if (baseCodeMatch) {
-              const baseTitle = baseCodeMatch[1] || baseCodeMatch[2] || 'Code Block';
-              const baseLang = baseCodeMatch[3] || 'text';
-              const baseCode = baseCodeMatch[4];
-
-              const patchResult = applySearchReplace(baseCode, finalContent);
-              if (patchResult.appliedCount > 0) {
-                const prevCodeArt = historyRef.current
-                  .slice()
-                  .reverse()
-                  .flatMap((m) => m.artifacts || [])
-                  .find((a) => a.type === 'code');
-                const codeArtifactId = prevCodeArt ? prevCodeArt.id : `artifact-code-${Date.now()}`;
-
-                msgArtifacts = msgArtifacts.filter((a) => a.type !== 'code');
-                msgArtifacts.push({
-                  id: codeArtifactId,
-                  type: 'code',
-                  title: baseTitle,
-                  content: patchResult.code,
-                  language: baseLang,
-                } as ChatArtifact);
-              }
-            }
-          }
-
-          const completedToolCalls = activeStreamRef.current.toolCalls?.map((c) =>
-            c.status === 'running' ? { ...c, status: 'success' as const } : c
-          );
+          const {
+            artifacts: extractedArtifacts,
+            toolCalls: updatedCompletedToolCalls,
+          } = processPipelineArtifactsAndTools({
+            content: finalContent,
+            prompt,
+            isPresentationTarget,
+            webSearchResults,
+            contextInjection: options?.contextInjection,
+            existingArtifacts: msgArtifacts,
+            toolCalls: activeStreamRef.current.toolCalls,
+            history: historyRef.current,
+          });
+          msgArtifacts = extractedArtifacts;
+          let completedToolCalls = updatedCompletedToolCalls;
 
           let currentThinkingTimeMs: number | undefined = activeStreamRef.current.thinkingTimeMs;
           if (thinkStartIdx !== -1) {
@@ -2011,27 +3069,64 @@ export function useChatPipeline({
               : undefined,
             { stripReasoning: !isReasoningActive }
           );
-          const finalizedAgentActs = (activeStreamRef.current.agentActivity || []).map((a) =>
-            a.status === 'running' ? { ...a, status: 'completed' as const } : a
-          );
+
+          let resolvedContent = extractedFinal.parsedContent.trim();
+          if (!resolvedContent && !isAborted && activeStreamRef.current.status !== 'error') {
+            if (extractedFinal.parsedReasoning && extractedFinal.parsedReasoning.trim()) {
+              resolvedContent = extractedFinal.parsedReasoning.trim();
+            } else if (msgArtifacts.some((a) => a.type === 'diagram')) {
+              const diag = msgArtifacts.find((a) => a.type === 'diagram')!;
+              resolvedContent = `Here is the visual diagram for **${diag.title}**:\n\n\`\`\`diagram-design\n${diag.content}\n\`\`\``;
+            } else if (msgArtifacts.some((a) => a.type === 'presentation')) {
+              const pres = msgArtifacts.find((a) => a.type === 'presentation')!;
+              resolvedContent = `Here is the Slidev presentation deck for **${pres.title}**:\n\n\`\`\`slidev\n${pres.content}\n\`\`\``;
+            } else if (completedToolCalls && completedToolCalls.length > 0) {
+              const successfulCalls = completedToolCalls.filter(
+                (c) => c.status === 'success' || c.status === 'completed'
+              );
+              if (successfulCalls.length > 0 && !msgArtifacts.length) {
+                resolvedContent = 'I completed the requested action using the tools above.';
+              }
+            }
+          }
+
+          const isStreamError = activeStreamRef.current.status === 'error';
+          const hasSubstantialOutput =
+            Boolean(resolvedContent) ||
+            (msgArtifacts && msgArtifacts.length > 0) ||
+            Boolean(extractedFinal.parsedReasoning);
 
           const finalMsg: ChatMessage = {
             ...activeStreamRef.current,
-            content: extractedFinal.parsedContent,
+            isThinking: false,
+            content: isStreamError
+              ? activeStreamRef.current.content || resolvedContent || 'Generation failed'
+              : (resolvedContent ||
+                (isAborted
+                  ? ''
+                  : hasSubstantialOutput
+                    ? ''
+                    : 'No response was received from the model. Please verify your connection or try another model.')),
             reasoning: isReasoningActive ? extractedFinal.parsedReasoning || undefined : undefined,
             thinkingTimeMs: isReasoningActive ? currentThinkingTimeMs : undefined,
-            agentActivity:
-              finalizedAgentActs.length > 0
-                ? finalizedAgentActs
-                : activeStreamRef.current.agentActivity,
             toolCalls: completedToolCalls?.length
               ? completedToolCalls
               : activeStreamRef.current.toolCalls,
             artifacts: msgArtifacts.length > 0 ? msgArtifacts : activeStreamRef.current.artifacts,
-            status: isAborted ? 'stopped' : 'success',
+            status: isAborted
+              ? 'stopped'
+              : isStreamError
+                ? 'error'
+                : !hasSubstantialOutput
+                  ? 'error'
+                  : 'success',
+            metadata: {
+              ...(activeStreamRef.current.metadata || {}),
+              ...(isAborted ? { stoppedBy: 'user' } : {}),
+            },
           };
 
-          const offlineFinalMsg = await inlineOfflineImagesInMessage(finalMsg);
+          const offlineFinalMsg = inlineOfflineImagesInMessage(finalMsg);
           dispatch({ type: 'APPEND', message: offlineFinalMsg });
           historyRef.current = [...historyRef.current, offlineFinalMsg];
           activeStreamRef.current = null;
@@ -2040,105 +3135,35 @@ export function useChatPipeline({
           const finalHistory = [...historyRef.current];
           const lastIdx = finalHistory.length - 1;
           if (lastIdx >= 0 && finalHistory[lastIdx]?.role === 'assistant') {
-            const isDiagramReq = isDiagramPrompt(prompt);
             const existingContent = (finalHistory[lastIdx].content as string) || '';
-            let existingArtifacts = finalHistory[lastIdx].artifacts
+            const existingArtifacts = finalHistory[lastIdx].artifacts
               ? [...finalHistory[lastIdx].artifacts]
               : [];
 
-            // Diagram Artifact Extraction — diagram-design / SVG only.
-            const diagramFenceMatch = existingContent.match(
-              /```(?:diagram-design|diagram|svg)\s*\n([\s\S]*?)```/i
-            );
-            const rawSvgMatch =
-              !diagramFenceMatch &&
-              existingContent.includes('<svg') &&
-              existingContent.includes('</svg>')
-                ? existingContent.match(/<svg[\s\S]*?<\/svg>/i)
-                : null;
+            const {
+              artifacts: updatedArtifacts,
+              toolCalls: updatedCalls,
+            } = processPipelineArtifactsAndTools({
+              content: existingContent,
+              prompt,
+              isPresentationTarget,
+              webSearchResults,
+              contextInjection: options?.contextInjection,
+              existingArtifacts,
+              toolCalls: finalHistory[lastIdx].toolCalls,
+              history: finalHistory,
+            });
 
-            let diagramCode = '';
-            let diagramLang = 'diagram-design';
-
-            if (diagramFenceMatch) {
-              diagramCode = diagramFenceMatch[1].trim();
-              diagramLang = 'diagram-design';
-            } else if (rawSvgMatch) {
-              diagramCode = rawSvgMatch[0].trim();
-              diagramLang = 'svg';
-            }
-
-            if (diagramCode && !existingArtifacts.some((a) => a.type === 'diagram')) {
-              const cleanTitle = (prompt || 'Architecture Diagram')
-                .replace(
-                  /(?:generate|create|make|build|draw|show|give\s+me|a\s+diagram\s+for|diagram\s+of|diagram\s+for)/gi,
-                  ''
-                )
-                .replace(/\b(?:diagram|flowchart|architecture|system)\b/gi, '')
-                .trim();
-              const diagramTitle = cleanTitle
-                ? cleanTitle
-                    .split(/\s+/)
-                    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-                    .join(' ') + ' Diagram'
-                : 'Architecture Diagram';
-
-              const prevDiagramArt = finalHistory
-                .slice()
-                .reverse()
-                .flatMap((m) => m.artifacts || [])
-                .find((a) => a.type === 'diagram');
-              const diagramArtifactId = prevDiagramArt
-                ? prevDiagramArt.id
-                : `artifact-diagram-${Date.now()}`;
-
-              existingArtifacts.push({
-                id: diagramArtifactId,
-                type: 'diagram',
-                title: diagramTitle,
-                content: diagramCode,
-                language: diagramLang,
-              } as ChatArtifact);
-            }
-
-            // In-Place Search-Replace Code Artifact Resolution
-            if (options?.contextInjection) {
-              const baseCodeMatch = options.contextInjection.match(
-                /(?:\[EXISTING CODE FILE:[ \t]*"([^"]*)"\]|\[ACTIVE CODE BLOCK:[ \t]*"([^"]*)"\])\s*```([a-zA-Z0-9_-]*)\s*\n([\s\S]*?)\n```/i
-              );
-              if (baseCodeMatch) {
-                const baseTitle = baseCodeMatch[1] || baseCodeMatch[2] || 'Code Block';
-                const baseLang = baseCodeMatch[3] || 'text';
-                const baseCode = baseCodeMatch[4];
-
-                const patchResult = applySearchReplace(baseCode, existingContent);
-                if (patchResult.appliedCount > 0) {
-                  const prevCodeArt = finalHistory
-                    .slice()
-                    .reverse()
-                    .flatMap((m) => m.artifacts || [])
-                    .find((a) => a.type === 'code');
-                  const codeArtifactId = prevCodeArt
-                    ? prevCodeArt.id
-                    : `artifact-code-${Date.now()}`;
-
-                  existingArtifacts = existingArtifacts.filter((a) => a.type !== 'code');
-                  existingArtifacts.push({
-                    id: codeArtifactId,
-                    type: 'code',
-                    title: baseTitle,
-                    content: patchResult.code,
-                    language: baseLang,
-                  } as ChatArtifact);
-                }
-              }
-            }
-
-            const updatedLast = await inlineOfflineImagesInMessage({
+            const updatedLast = inlineOfflineImagesInMessage({
               ...finalHistory[lastIdx],
+              toolCalls: updatedCalls,
               artifacts:
-                existingArtifacts.length > 0 ? existingArtifacts : finalHistory[lastIdx].artifacts,
+                updatedArtifacts.length > 0 ? updatedArtifacts : finalHistory[lastIdx].artifacts,
               status: isAborted ? 'stopped' : 'success',
+              metadata: {
+                ...(finalHistory[lastIdx].metadata || {}),
+                ...(isAborted ? { stoppedBy: 'user' } : {}),
+              },
             } satisfies (typeof finalHistory)[number]);
             finalHistory[lastIdx] = updatedLast;
           }
@@ -2149,15 +3174,39 @@ export function useChatPipeline({
 
         setTokensUsed((prev) => prev + estimatedInput);
 
+        const totalDuration = Date.now() - pipelineStartTime;
+        DebugLogger.workflow(
+          'Chat Pipeline',
+          'complete',
+          {
+            model: modelToUse,
+            durationMs: totalDuration,
+            estimatedInputTokens: estimatedInput,
+          },
+          totalDuration
+        );
+
         return true;
       } catch (error: any) {
+        const totalDuration = Date.now() - pipelineStartTime;
         if (error.name !== 'AbortError' && error.message !== 'Aborted') {
           const errorMessage =
             error?.message || (typeof error === 'string' ? error : '') || 'Generation failed';
 
+          DebugLogger.workflow(
+            'Chat Pipeline',
+            'error',
+            {
+              model: modelToUse,
+              error: errorMessage,
+              durationMs: totalDuration,
+            },
+            totalDuration
+          );
+
           if (errorMessage.includes('429')) {
             toast.error('Rate limit reached (429). Please wait or switch models.');
-            const provider = detectProvider(modelToUse);
+            const provider = resolvedProviderEarly || detectProvider(modelToUse);
             const apiKey = getEffectiveApiKey(provider, apiKeys) || '';
             usageState.resetLimitForModel(modelToUse, apiKey);
           } else {
@@ -2167,6 +3216,7 @@ export function useChatPipeline({
           if (activeStreamRef.current) {
             const finalMsg = {
               ...activeStreamRef.current,
+              isThinking: false,
               status: 'error' as const,
               content: errorMessage,
             };
@@ -2177,10 +3227,24 @@ export function useChatPipeline({
           }
           persistHistory(historyRef.current);
         } else {
+          DebugLogger.workflow(
+            'Chat Pipeline',
+            'step',
+            {
+              status: 'cancelled',
+              durationMs: totalDuration,
+            },
+            totalDuration
+          );
+
           if (activeStreamRef.current) {
             const finalMsg = {
               ...activeStreamRef.current,
               status: 'stopped' as const,
+              metadata: {
+                ...(activeStreamRef.current.metadata || {}),
+                stoppedBy: 'user',
+              },
             };
             dispatch({ type: 'APPEND', message: finalMsg });
             historyRef.current = [...historyRef.current, finalMsg];
@@ -2195,9 +3259,6 @@ export function useChatPipeline({
         abortCtrlRef.current = null;
         activeEventNameRef.current = null;
         onProgress.onmessage = (): void => {};
-        if (isLocalModel && images && images.length > 0) {
-          invoke('unload_multimodal_support').catch(() => {});
-        }
       }
     },
     [

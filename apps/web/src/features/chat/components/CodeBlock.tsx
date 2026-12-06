@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   Download,
   Check,
@@ -9,10 +9,20 @@ import {
   X,
   Send,
   Presentation,
+  Play,
+  Loader2,
+  Terminal,
+  RotateCcw,
 } from 'lucide-react';
 import { CopyIcon as Copy } from '@animateicons/react/lucide';
+import { ThinkingOrb } from 'thinking-orbs';
 import { toast } from '@src/shared/components/ui/sonner';
-import { SvgDiagramCard } from './SvgDiagramCard';
+import { SvgDiagramCard } from '@src/features/diagrams';
+import {
+  SlidevPresentationModal,
+  parseSlidevMarkdown,
+} from '@src/tools';
+import { executePythonCode, resetPythonKernel, PyExecutionResult } from '@src/workers/usePyodideRunner';
 
 export interface CodeBlockProps {
   code: string;
@@ -40,147 +50,7 @@ export interface CodeBlockProps {
   }) => void;
 }
 
-/**
- * Automatically fits and crops an SVG so it completely occupies 100% of the
- * response width without dead outer canvas padding or shrunken inner cards.
- */
-export function fitSvgToResponseWidth(svgCode: string): string {
-  if (!svgCode || typeof svgCode !== 'string') return svgCode;
-
-  let result = svgCode.trim();
-
-  // 1. Extract original dimensions and viewBox before stripping attributes
-  const origWidthMatch = result.match(/<svg\b[^>]*\bwidth=["']([0-9.]+)(?:px)?["']/i);
-  const origHeightMatch = result.match(/<svg\b[^>]*\bheight=["']([0-9.]+)(?:px)?["']/i);
-  const vbMatch = result.match(
-    /\bviewBox=["']\s*([0-9.-]+)\s+([0-9.-]+)\s+([0-9.-]+)\s+([0-9.-]+)\s*["']/i
-  );
-
-  let minX = 0;
-  let minY = 0;
-  let vbWidth = 0;
-  let vbHeight = 0;
-
-  if (vbMatch) {
-    minX = parseFloat(vbMatch[1]);
-    minY = parseFloat(vbMatch[2]);
-    vbWidth = parseFloat(vbMatch[3]);
-    vbHeight = parseFloat(vbMatch[4]);
-  } else if (origWidthMatch && origHeightMatch) {
-    vbWidth = parseFloat(origWidthMatch[1]);
-    vbHeight = parseFloat(origHeightMatch[1]);
-  }
-
-  // 2. Ensure root <svg> has viewBox, responsive width="100%", preserveAspectRatio, and no fixed pixel bounds
-  result = result.replace(/<svg\b([^>]*)>/i, (_, attrs) => {
-    let cleanAttrs = attrs
-      .replace(/\bwidth=["'][^"']*["']/gi, '')
-      .replace(/\bheight=["'][^"']*["']/gi, '')
-      .trim();
-
-    if (!/\bviewBox=["']/i.test(cleanAttrs) && vbWidth > 0 && vbHeight > 0) {
-      cleanAttrs += ` viewBox="${minX} ${minY} ${vbWidth} ${vbHeight}"`;
-    }
-
-    if (!/\bpreserveAspectRatio=["']/i.test(cleanAttrs)) {
-      cleanAttrs += ' preserveAspectRatio="xMidYMid meet"';
-    }
-
-    return `<svg ${cleanAttrs} width="100%" height="auto">`;
-  });
-
-  if (isNaN(vbWidth) || isNaN(vbHeight) || vbWidth <= 0 || vbHeight <= 0) return result;
-
-  // 3. Search for content cards (rectangles).
-  // A multi-card dashboard or multi-column layout must NEVER have its viewBox cropped,
-  // as cropping would eliminate adjacent panels, sidebars, or comparative cards.
-  const rectRegex = /<rect\b([^>]*)\/?>/gi;
-  let m: RegExpExecArray | null;
-  const contentCards: Array<{ x: number; y: number; width: number; height: number }> = [];
-
-  while ((m = rectRegex.exec(result)) !== null) {
-    const attrs = m[1];
-    const xMatch = attrs.match(/\bx=["']([0-9.]+)["']/i);
-    const yMatch = attrs.match(/\by=["']([0-9.]+)["']/i);
-    const wMatch = attrs.match(/\bwidth=["']([0-9.]+)["']/i);
-    const hMatch = attrs.match(/\bheight=["']([0-9.]+)["']/i);
-
-    if (wMatch && hMatch) {
-      const rx = xMatch ? parseFloat(xMatch[1]) : 0;
-      const ry = yMatch ? parseFloat(yMatch[1]) : 0;
-      const rw = parseFloat(wMatch[1]);
-      const rh = parseFloat(hMatch[1]);
-
-      // Exclude full-canvas background rects that cover >= 95% of viewBox dimensions
-      const isCanvasBackground =
-        rx <= 5 && ry <= 5 && rw >= vbWidth * 0.95 && rh >= vbHeight * 0.95;
-
-      if (!isCanvasBackground && rw >= 60 && rh >= 40) {
-        contentCards.push({ x: rx, y: ry, width: rw, height: rh });
-      }
-    }
-  }
-
-  // Only consider cropping if there is EXACTLY ONE isolated container card.
-  // If there are multiple cards, the author/model has designed a multi-column or multi-card layout.
-  if (contentCards.length !== 1) {
-    return result;
-  }
-
-  const singleCard = contentCards[0];
-
-  // A card only has dead outer margins if it takes <= 92% of viewBox and is noticeably offset
-  const hasDeadMargins =
-    singleCard.width <= vbWidth * 0.92 &&
-    singleCard.height <= vbHeight * 0.92 &&
-    (singleCard.x >= 30 || singleCard.y >= 25);
-
-  if (!hasDeadMargins) {
-    return result;
-  }
-
-  // Check if any visual or textual elements exist outside the single card boundary.
-  // If outer headers, footers, or annotations exist, expand the crop boundary to include them safely.
-  let cropMinX = Math.max(0, singleCard.x - 1);
-  let cropMinY = Math.max(0, singleCard.y - 1);
-  let cropMaxX = singleCard.x + singleCard.width + 1;
-  let cropMaxY = singleCard.y + singleCard.height + 1;
-
-  // Scan text elements to ensure outer titles/labels are not clipped
-  const textFullRegex = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
-  let tm: RegExpExecArray | null;
-  while ((tm = textFullRegex.exec(result)) !== null) {
-    const tAttrs = tm[1];
-    const textBody = tm[2].replace(/<[^>]+>/g, '').trim();
-    const txM = tAttrs.match(/\bx=["']([0-9.-]+)["']/i);
-    const tyM = tAttrs.match(/\by=["']([0-9.-]+)["']/i);
-    const fsM = tAttrs.match(/\bfont-size=["']([0-9.]+)["']/i);
-
-    if (txM && tyM) {
-      const tx = parseFloat(txM[1]);
-      const ty = parseFloat(tyM[1]);
-      const fontSize = fsM ? parseFloat(fsM[1]) : 12;
-      const estimatedTextWidth = textBody.length * fontSize * 0.65;
-
-      if (tx < cropMinX) cropMinX = Math.max(0, tx - 12);
-      if (ty - fontSize - 4 < cropMinY) cropMinY = Math.max(0, ty - fontSize - 8);
-      if (tx + estimatedTextWidth > cropMaxX) {
-        cropMaxX = Math.min(vbWidth, Math.max(cropMaxX, tx + estimatedTextWidth + 12));
-      }
-      if (ty + 8 > cropMaxY) cropMaxY = Math.min(vbHeight, ty + 12);
-    }
-  }
-
-  const newW = cropMaxX - cropMinX;
-  const newH = cropMaxY - cropMinY;
-
-  result = result.replace(
-    /\bviewBox=["'][^"']*["']/i,
-    `viewBox="${cropMinX} ${cropMinY} ${newW} ${newH}"`
-  );
-
-  return result;
-}
+export { fitSvgToResponseWidth } from '@src/features/diagrams';
 
 /**
  * Compact CodeBlock pill — shows only the header bar in chat.
@@ -201,14 +71,45 @@ export function CodeBlock({
   const [copied, setCopied] = useState(false);
   const [showAiPrompt, setShowAiPrompt] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
+  const [isPresentationOpen, setIsPresentationOpen] = useState(false);
+  const [pyResult, setPyResult] = useState<PyExecutionResult | null>(null);
+  const [isPyRunning, setIsPyRunning] = useState(false);
+  const [showPyOutput, setShowPyOutput] = useState(false);
 
   const cleanLang = (language || '').toLowerCase().trim();
+  const isPython = cleanLang === 'python' || cleanLang === 'py';
+
+  const handleRunPython = useCallback(async () => {
+    if (isPyRunning || isStreaming) return;
+    setIsPyRunning(true);
+    setShowPyOutput(true);
+    try {
+      const res = await executePythonCode(code);
+      setPyResult(res);
+      if (res.error) {
+        toast.error('Python execution encountered an error');
+      } else {
+        toast.success('Python executed successfully');
+      }
+    } catch (err: any) {
+      setPyResult({
+        stdout: '',
+        stderr: '',
+        figureBase64: null,
+        error: err?.message || String(err),
+      });
+      toast.error('Python execution failed');
+    } finally {
+      setIsPyRunning(false);
+    }
+  }, [code, isPyRunning, isStreaming]);
   const isSvg =
     cleanLang === 'svg' ||
     (cleanLang === 'xml' && /^\s*<svg\b/i.test(code.trim())) ||
-    (/^\s*<svg\b/i.test(code.trim()) && /<\/svg>\s*$/i.test(code.trim()));
+    (/^\s*<svg\b/i.test(code.trim()) && (isStreaming || /<\/svg>\s*$/i.test(code.trim())));
   const isDiagram =
     cleanLang === 'diagram-design' ||
+    cleanLang === 'diagram_design' ||
     cleanLang === 'diagram' ||
     isSvg ||
     ((cleanLang === 'html' || cleanLang === 'xml') &&
@@ -218,7 +119,13 @@ export function CodeBlock({
     cleanLang === 'slidev' ||
     ((cleanLang === 'markdown' || cleanLang === 'md') && code.includes('layout:'));
 
+  const parsedDeck = useMemo(() => {
+    if (!isSlidev) return null;
+    return parseSlidevMarkdown(code);
+  }, [isSlidev, code]);
+
   const handleOpenVisualWindow = useCallback(() => {
+    setIsPresentationOpen(true);
     if (onVisualClick) {
       onVisualClick({
         type: 'slidev',
@@ -304,24 +211,24 @@ export function CodeBlock({
   // If this code block is an editorial diagram / SVG, render ONLY the final visual
   // directly in the full chat message space with double-click expand/minimize.
   if (isDiagram) {
-    if (!code.trim()) return null;
-    return <SvgDiagramCard svgCode={code} />;
+    if (!code.trim() && !isStreaming) return null;
+    return <SvgDiagramCard svgCode={code} isStreaming={isStreaming} title={filename} />;
   }
 
   return (
-    <div className="rounded-lg overflow-hidden border border-white/10 bg-[#09090b] my-2 transition-colors duration-200">
+    <div className="rounded-lg overflow-hidden border border-border bg-card my-2 transition-colors duration-200">
       {/* Compact header — the only thing rendered in chat */}
       <div className="flex items-center justify-between px-3 py-2 gap-2 select-none">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-mono text-[10px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-zinc-400 shrink-0">
+          <span className="font-mono text-[10px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded bg-muted border border-border text-muted-foreground shrink-0">
             {cleanLang || 'CODE'}
           </span>
           {filename && (
-            <span className="font-mono text-zinc-300 text-[11px] truncate tracking-tight">
+            <span className="font-mono text-foreground text-[11px] truncate tracking-tight">
               {filename}
             </span>
           )}
-          <span className="text-[10px] font-mono text-zinc-600 shrink-0">
+          <span className="text-[10px] font-mono text-muted-foreground/60 shrink-0">
             {isStreaming ? 'Streaming…' : `${lineCount}L · ${charCount}c`}
           </span>
         </div>
@@ -331,12 +238,12 @@ export function CodeBlock({
           <button
             onClick={copyToClipboard}
             title="Copy Code"
-            className="p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer"
+            className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
             {copied ? (
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <Check className="w-4 h-4 text-emerald-500" />
             ) : (
-              <Copy className="w-3.5 h-3.5" />
+              <Copy className="w-4 h-4" />
             )}
           </button>
 
@@ -344,9 +251,9 @@ export function CodeBlock({
           <button
             onClick={downloadFile}
             title="Download File"
-            className="p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer"
+            className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-4 h-4" />
           </button>
 
           {/* Ask AI */}
@@ -354,9 +261,26 @@ export function CodeBlock({
             <button
               onClick={() => setShowAiPrompt((p) => !p)}
               title="Ask AI to Edit"
-              className={`p-1 rounded transition-colors cursor-pointer ${showAiPrompt ? 'bg-primary/20 text-primary' : 'hover:bg-white/10 text-zinc-500 hover:text-zinc-100'}`}
+              className={`p-1 rounded transition-colors cursor-pointer ${showAiPrompt ? 'bg-primary/15 text-primary' : 'hover:bg-muted text-muted-foreground hover:text-foreground'}`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Run Python (Pyodide WASM) */}
+          {isPython && !isStreaming && (
+            <button
+              onClick={handleRunPython}
+              disabled={isPyRunning}
+              title={isPyRunning ? 'Executing Python…' : 'Run Python in Sandboxed WASM'}
+              className="flex items-center gap-1 px-1.5 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-colors text-[10px] font-mono cursor-pointer disabled:opacity-50"
+            >
+              {isPyRunning ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Play className="w-3.5 h-3.5 fill-current" />
+              )}
+              <span>{isPyRunning ? 'Running' : 'Run'}</span>
             </button>
           )}
 
@@ -364,16 +288,159 @@ export function CodeBlock({
           <button
             onClick={handleOpenInSidePanel}
             title="Open in Code Panel"
-            className="p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer"
+            className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
-            <Columns className="w-3.5 h-3.5" />
+            <Columns className="w-4 h-4" />
           </button>
         </div>
       </div>
 
+      {/* Pyodide Sandboxed Python Output Drawer */}
+      {isPython && showPyOutput && pyResult && (
+        <div className="border-t border-border bg-background p-3 text-xs font-mono select-text">
+          <div className="flex items-center justify-between pb-2 mb-2 border-b border-border">
+            <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
+              <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Python output (WASM)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={async () => {
+                  await resetPythonKernel();
+                  toast.success('Python kernel reset');
+                }}
+                className="text-zinc-500 hover:text-zinc-300 p-0.5 rounded cursor-pointer flex items-center gap-1 text-[10px] transition-colors"
+                title="Reset REPL Kernel"
+              >
+                <RotateCcw className="w-3 h-3 text-zinc-400" />
+                <span>Reset Kernel</span>
+              </button>
+              <button
+                onClick={() => setShowPyOutput(false)}
+                className="text-zinc-500 hover:text-zinc-300 p-0.5 rounded cursor-pointer transition-colors"
+                title="Close output"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {pyResult.error && (
+            <div className="mb-2">
+              <div className="text-red-400 bg-red-950/20 border border-red-500/20 rounded p-2 whitespace-pre-wrap">
+                {pyResult.error}
+              </div>
+              {onAskAiEdit && (
+                <button
+                  onClick={() => {
+                    onAskAiEdit(
+                      `Please fix the following runtime execution error in this Python script:\n\nError traceback:\n${pyResult.error}\n\nFailing code block:\n\`\`\`python\n${code}\n\`\`\`\n\nProvide the complete fixed code block.`
+                    );
+                    setShowPyOutput(false);
+                    toast.success('Dispatched repair prompt to model');
+                  }}
+                  className="mt-1.5 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-destructive/10 hover:bg-destructive/20 border border-destructive/30 text-destructive text-xs font-medium cursor-pointer transition-colors"
+                >
+                  <span>Auto-fix with model</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {pyResult.stdout && (
+            <div className="text-emerald-300 bg-emerald-950/20 border border-emerald-500/20 rounded p-2 mb-2 whitespace-pre-wrap">
+              {pyResult.stdout}
+            </div>
+          )}
+
+          {pyResult.stderr && (
+            <div className="text-amber-300 bg-amber-950/20 border border-amber-500/20 rounded p-2 mb-2 whitespace-pre-wrap">
+              {pyResult.stderr}
+            </div>
+          )}
+
+          {pyResult.dataframe && (
+            <div className="mt-2 rounded-lg overflow-hidden border border-white/10 bg-[#09090b] p-2.5 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 border-b border-white/5 pb-1.5">
+                <span className="flex items-center gap-1.5 font-medium text-zinc-200">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                  DataFrame: <strong className="text-white">{pyResult.dataframe.name}</strong>
+                </span>
+                <span className="text-[10px] text-zinc-500">
+                  {pyResult.dataframe.totalRows} rows × {pyResult.dataframe.totalCols} cols
+                </span>
+              </div>
+              <div className="overflow-x-auto max-h-[260px] scrollbar-thin scrollbar-thumb-white/10">
+                <table className="w-full text-left border-collapse text-[11px] font-mono">
+                  <thead>
+                    <tr className="border-b border-white/10 bg-white/[0.02]">
+                      <th className="py-1 px-2 text-zinc-500 font-semibold w-10">#</th>
+                      {pyResult.dataframe.columns.map((col, idx) => (
+                        <th key={idx} className="py-1 px-2 text-zinc-300 font-medium whitespace-nowrap">
+                          {col}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pyResult.dataframe.rows.map((row, rIdx) => (
+                      <tr key={rIdx} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors">
+                        <td className="py-1 px-2 text-zinc-600">{rIdx + 1}</td>
+                        {row.map((cell, cIdx) => (
+                          <td key={cIdx} className="py-1 px-2 text-zinc-300 whitespace-nowrap">
+                            {cell ?? <span className="text-zinc-600 italic">null</span>}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {pyResult.figureBase64 && (
+            <div className="mt-2 rounded-lg overflow-hidden border border-white/10 bg-black p-2 flex flex-col items-center">
+              <span className="text-[10px] text-zinc-500 pb-1 self-start font-mono">Rendered Matplotlib Plot:</span>
+              <img
+                src={`data:image/png;base64,${pyResult.figureBase64}`}
+                alt="Matplotlib Plot"
+                className="max-h-[360px] object-contain rounded"
+              />
+            </div>
+          )}
+
+          {pyResult.outputFiles && pyResult.outputFiles.length > 0 && (
+            <div className="mt-2 flex flex-col gap-1 border-t border-white/5 pt-2">
+              <span className="text-[10px] text-zinc-500 font-mono">Generated Workspace Files:</span>
+              <div className="flex flex-wrap gap-2">
+                {pyResult.outputFiles.map((f, i) => (
+                  <a
+                    key={i}
+                    href={`data:application/octet-stream;base64,${f.base64}`}
+                    download={f.name}
+                    className="flex items-center gap-1.5 px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded text-xs text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3 h-3 text-emerald-400" />
+                    <span>{f.name}</span>
+                    <span className="text-[10px] text-zinc-500 font-mono">({Math.round(f.size / 1024)} KB)</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!pyResult.stdout && !pyResult.stderr && !pyResult.error && !pyResult.figureBase64 && !pyResult.dataframe && (!pyResult.outputFiles || pyResult.outputFiles.length === 0) && (
+            <div className="text-zinc-500 italic text-[11px]">
+              Process executed successfully with no output returned.
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Inline Ask-AI prompt — only shown if triggered, still no code body */}
       {showAiPrompt && onAskAiEdit && (
-        <div className="px-3 py-2 bg-[#121214] border-t border-white/10 flex items-center gap-2">
+        <div className="px-3 py-2 bg-card border-t border-border flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
           <input
             type="text"
@@ -384,7 +451,7 @@ export function CodeBlock({
               if (e.key === 'Escape') setShowAiPrompt(false);
             }}
             placeholder="Describe your edit request…"
-            className="flex-1 bg-black/40 border border-white/10 rounded px-2.5 py-1 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-primary/50"
+            className="flex-1 bg-muted/50 border border-border rounded px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary/50"
             autoFocus
           />
           <button
@@ -397,7 +464,7 @@ export function CodeBlock({
           </button>
           <button
             onClick={() => setShowAiPrompt(false)}
-            className="p-1 text-zinc-400 hover:text-white rounded transition-colors cursor-pointer"
+            className="p-1 text-muted-foreground hover:text-foreground rounded transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -407,28 +474,51 @@ export function CodeBlock({
       {/* Interactive Deck Banner for Slidev Presentations */}
       {isSlidev && !showAiPrompt && (
         <div
-          onClick={handleOpenVisualWindow}
-          className="relative border-t border-white/5 bg-[#09090b] p-3.5 flex items-center justify-between cursor-pointer group/preview transition-colors hover:bg-[#121214]"
-          title="Click to launch presentation deck"
+          onClick={isStreaming ? undefined : handleOpenVisualWindow}
+          className={`relative border-t border-border bg-card p-3.5 flex items-center justify-between transition-colors ${
+            isStreaming
+              ? 'cursor-default'
+              : 'cursor-pointer group/preview hover:bg-muted/50'
+          }`}
+          title={isStreaming ? 'Compiling presentation deck…' : 'Click to launch presentation deck'}
         >
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-zinc-300 group-hover/preview:text-white transition-colors">
-              <Presentation className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-lg bg-muted border border-border flex items-center justify-center text-foreground transition-colors">
+              {isStreaming ? (
+                <ThinkingOrb state="composing" size={20} theme="dark" className="scale-110" />
+              ) : (
+                <Presentation className="w-5 h-5" />
+              )}
             </div>
             <div className="flex flex-col">
-              <span className="text-xs font-medium text-zinc-200 group-hover/preview:text-white transition-colors">
-                {filename || 'Interactive Slidev Presentation Deck'}
+              <span className="text-xs font-medium text-foreground transition-colors">
+                {filename || (isStreaming ? 'Compiling Slidev Presentation Deck…' : 'Interactive Slidev Presentation Deck')}
               </span>
-              <span className="text-[10px] text-zinc-500 font-mono">
-                Click to launch full-screen interactive presentation deck
+              <span className="text-[10px] text-muted-foreground font-mono">
+                {isStreaming
+                  ? 'Synthesizing slides and layout directives…'
+                  : 'Click to launch full-screen interactive presentation deck'}
               </span>
             </div>
           </div>
-          <div className="flex items-center gap-1 text-xs font-medium text-zinc-400 group-hover/preview:text-white transition-colors pr-1">
-            <span>Launch Deck</span>
-            <span>→</span>
-          </div>
+          {!isStreaming && (
+            <div className="flex items-center gap-2 pr-1">
+              <div className="flex items-center gap-1 text-xs font-medium text-[#f08a59] group-hover/preview:text-white transition-colors">
+                <span>Launch Deck</span>
+                <span>→</span>
+              </div>
+            </div>
+          )}
         </div>
+      )}
+
+      {/* Full-screen Presentation Modal */}
+      {isSlidev && isPresentationOpen && parsedDeck && (
+        <SlidevPresentationModal
+          deck={parsedDeck}
+          isOpen={isPresentationOpen}
+          onClose={() => setIsPresentationOpen(false)}
+        />
       )}
     </div>
   );

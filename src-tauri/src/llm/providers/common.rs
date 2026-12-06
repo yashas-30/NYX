@@ -59,13 +59,29 @@ pub fn build_fast_http_client(max_idle: usize, keepalive_secs: u64) -> Client {
         .expect("Failed to build high-speed HTTP client")
 }
 
-/// Extracts text string from a JSON message content Value (handles string or multimodal array)
+/// Extracts text string from a JSON message content Value (handles string, multimodal array, and tool payload objects)
 pub fn get_content_string(val: &Value) -> String {
     match val {
         Value::String(s) => s.clone(),
         Value::Array(arr) => {
             arr.iter()
-               .filter_map(|item| item.get("text").and_then(|v| v.as_str()))
+               .filter_map(|item| match item {
+                   Value::String(s) => Some(s.clone()),
+                   Value::Object(obj) => {
+                       if let Some(text) = obj.get("text").and_then(|v| v.as_str()) {
+                           Some(text.to_string())
+                       } else if let Some(content) = obj.get("content").and_then(|v| v.as_str()) {
+                           Some(content.to_string())
+                       } else if let Some(val_str) = obj.get("value").and_then(|v| v.as_str()) {
+                           Some(val_str.to_string())
+                       } else if let Some(img) = obj.get("image_url").and_then(|v| v.get("url").and_then(|u| u.as_str())) {
+                           Some(format!("[Image: {}]", &img[..img.len().min(30)]))
+                       } else {
+                           Some(item.to_string())
+                       }
+                   }
+                   other => Some(other.to_string()),
+               })
                .collect::<Vec<_>>()
                .join("")
         }
@@ -82,7 +98,13 @@ pub fn budget_messages(messages: &[UnifiedMessage], budget_chars: usize) -> Vec<
     let mut start_idx = messages.len();
 
     for (i, m) in messages.iter().enumerate().rev() {
-        let chars = get_content_string(&m.content).len();
+        let mut chars = get_content_string(&m.content).len();
+        if let Some(tc) = &m.tool_calls {
+            chars += tc.to_string().len();
+        }
+        if let Some(tid) = &m.tool_call_id {
+            chars += tid.len();
+        }
         if total + chars > budget_chars && start_idx < messages.len() {
             break;
         }
@@ -117,19 +139,9 @@ pub fn validate_key_format(provider: &str, key: &str) -> Option<String> {
                 return Some("OpenRouter keys should be at least 10 characters.".to_string());
             }
         }
-        "groq" => {
-            if key.len() < 10 {
-                return Some("Groq keys should be at least 10 characters.".to_string());
-            }
-        }
         "nvidia-nim" | "nvidia" => {
             if key.len() < 10 {
                 return Some("NVIDIA NIM keys should be at least 10 characters.".to_string());
-            }
-        }
-        "mistral" => {
-            if key.len() < 10 {
-                return Some("Mistral keys should be at least 10 characters.".to_string());
             }
         }
         _ => {}

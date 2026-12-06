@@ -2,8 +2,6 @@ import { Provider, ModelOption } from './types.js';
 import {
   GEMINI_MODELS,
   NVIDIA_MODELS,
-  GROQ_MODELS,
-  MISTRAL_MODELS,
   OPENROUTER_MODELS,
   NATIVE_MODELS,
   AVAILABLE_MODELS,
@@ -16,12 +14,6 @@ export const PROVIDER_LABELS: Record<string, string> = {
   'nvidia-nim': 'NVIDIA NIM',
   nvidia: 'NVIDIA NIM',
   openrouter: 'OpenRouter',
-  groq: 'Groq',
-  mistral: 'Mistral AI',
-  openai: 'OpenAI',
-  together: 'Together AI',
-  perplexity: 'Perplexity',
-  anthropic: 'Anthropic',
 };
 
 export const CLOUD_PROVIDERS: string[] = [
@@ -29,12 +21,6 @@ export const CLOUD_PROVIDERS: string[] = [
   'nvidia-nim',
   'nvidia',
   'openrouter',
-  'groq',
-  'mistral',
-  'openai',
-  'together',
-  'perplexity',
-  'anthropic',
 ];
 
 export const LOCAL_PROVIDERS: string[] = ['nyx-native'];
@@ -46,8 +32,6 @@ export const LOCAL_PROVIDERS: string[] = ['nyx-native'];
 const PROVIDER_SECTIONS: { provider: Provider; models: ModelOption[] }[] = [
   { provider: 'gemini', models: GEMINI_MODELS },
   { provider: 'nvidia-nim', models: NVIDIA_MODELS },
-  { provider: 'groq', models: GROQ_MODELS },
-  { provider: 'mistral', models: MISTRAL_MODELS },
   { provider: 'openrouter', models: OPENROUTER_MODELS },
   { provider: 'nyx-native', models: NATIVE_MODELS },
 ];
@@ -78,13 +62,12 @@ export const detectProvider = (modelId: any, providerHint?: string): Provider =>
   if (lowerId.startsWith('nyx-native/') || lowerId.startsWith('nyx-native:')) return 'nyx-native';
   if (lowerId.startsWith('nvidia-nim/')) return 'nvidia-nim';
   if (lowerId.startsWith('gemini/')) return 'gemini';
-  if (lowerId.startsWith('groq/')) return 'groq';
-  if (lowerId.startsWith('mistral/')) return 'mistral';
   if (lowerId.startsWith('openrouter/')) return 'openrouter';
 
   // 3. Provider hint priority: if a specific provider context is hinted, check its own section first
-  if (providerHint) {
-    const hintSection = PROVIDER_SECTIONS.find((s) => s.provider === providerHint);
+  const normHint = providerHint === 'nvidia' ? 'nvidia-nim' : providerHint;
+  if (normHint) {
+    const hintSection = PROVIDER_SECTIONS.find((s) => s.provider === normHint);
     if (hintSection) {
       const match = hintSection.models.some((m) => {
         const mId = m.id.toLowerCase();
@@ -92,7 +75,7 @@ export const detectProvider = (modelId: any, providerHint?: string): Provider =>
         const mName = m.name.toLowerCase();
         return mId === lowerId || mBase === lowerId || mName === lowerId;
       });
-      if (match) return providerHint as Provider;
+      if (match) return normHint as Provider;
     }
   }
 
@@ -133,16 +116,10 @@ export const detectProvider = (modelId: any, providerHint?: string): Provider =>
   }
 
   if (lowerId.endsWith(':free')) return 'openrouter';
-  if (lowerId.startsWith('gpt-') || lowerId.startsWith('o1') || lowerId.startsWith('o3'))
-    return 'openai';
-  if (lowerId.startsWith('claude-')) return 'anthropic';
   if (lowerId.startsWith('gemini-') || lowerId.startsWith('gemma-')) return 'gemini';
-  if (
-    lowerId.startsWith('mistral-') ||
-    lowerId.startsWith('ministral-') ||
-    lowerId.startsWith('codestral')
-  )
-    return 'mistral';
+  if (normHint && CLOUD_PROVIDERS.includes(normHint)) {
+    return normHint as Provider;
+  }
 
   throw new Error(`Unknown model: ${idStr}. No provider mapping found.`);
 };
@@ -176,20 +153,35 @@ export const getEffectiveApiKey = (
   provider: string,
   apiKeys: Record<string, string>
 ): string | undefined => {
-  const key = apiKeys[provider]?.trim();
+  const normProvider = provider === 'nvidia' ? 'nvidia-nim' : provider;
+  const key = (
+    apiKeys[provider] ||
+    apiKeys[normProvider] ||
+    (normProvider === 'nvidia-nim' ? apiKeys['nvidia'] : undefined)
+  )?.trim();
   if (key && key !== '') return key;
 
-  if (provider === 'gemini') {
-    const globalObj: any =
-      typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : {};
-    const metaEnv = globalObj.importMetaEnv;
-    if (metaEnv && metaEnv.VITE_GEMINI_API_KEY) {
-      return metaEnv.VITE_GEMINI_API_KEY;
-    }
-    const procEnv = globalObj.process?.env;
-    if (procEnv && procEnv.GEMINI_API_KEY) {
-      return procEnv.GEMINI_API_KEY;
-    }
+  const globalObj: any =
+    typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : {};
+  const metaEnv = globalObj.importMetaEnv || (typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined);
+  const procEnv = globalObj.process?.env;
+
+  if (normProvider === 'gemini') {
+    if (metaEnv?.VITE_GEMINI_API_KEY) return metaEnv.VITE_GEMINI_API_KEY;
+    if (procEnv?.GEMINI_API_KEY) return procEnv.GEMINI_API_KEY;
+    if (procEnv?.GOOGLE_API_KEY) return procEnv.GOOGLE_API_KEY;
+  }
+
+  if (normProvider === 'openrouter') {
+    if (metaEnv?.VITE_OPENROUTER_API_KEY) return metaEnv.VITE_OPENROUTER_API_KEY;
+    if (procEnv?.OPENROUTER_API_KEY) return procEnv.OPENROUTER_API_KEY;
+  }
+
+  if (normProvider === 'nvidia-nim') {
+    if (metaEnv?.VITE_NVIDIA_API_KEY) return metaEnv.VITE_NVIDIA_API_KEY;
+    if (metaEnv?.VITE_NVIDIA_NIM_API_KEY) return metaEnv.VITE_NVIDIA_NIM_API_KEY;
+    if (procEnv?.NVIDIA_API_KEY) return procEnv.NVIDIA_API_KEY;
+    if (procEnv?.NVIDIA_NIM_API_KEY) return procEnv.NVIDIA_NIM_API_KEY;
   }
 
   return undefined;

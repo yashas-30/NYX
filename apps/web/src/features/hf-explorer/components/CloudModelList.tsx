@@ -1,6 +1,6 @@
 // src/features/hf-explorer/components/CloudModelList.tsx
 import React, { useMemo } from 'react';
-import { Cloud, Sparkle, Brain, Wrench, Globe } from '@phosphor-icons/react';
+import { Cloud, Globe } from '@phosphor-icons/react';
 import { AVAILABLE_MODELS } from '../../../shared/config/models';
 import type { ModelOption } from '../../../types';
 import { ProviderIcon, getProviderLabel } from '../../../shared/components/ui/ProviderIcon';
@@ -18,8 +18,6 @@ const CLOUD_PROVIDERS = [
   { id: 'gemini', label: 'Google Gemini' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'nvidia-nim', label: 'NVIDIA NIM' },
-  { id: 'groq', label: 'Groq (LPU)' },
-  { id: 'mistral', label: 'Mistral AI' },
 ];
 
 export const CloudModelList: React.FC<CloudModelListProps> = ({
@@ -111,42 +109,18 @@ export const CloudModelList: React.FC<CloudModelListProps> = ({
                   </div>
 
                   {m.status && (
-                    <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider bg-white/5 border border-white/10 text-muted-foreground font-mono">
+                    <span className="shrink-0 text-[11px] font-semibold px-1.5 py-0.5 rounded uppercase tracking-wider bg-muted border border-border text-muted-foreground font-mono">
                       {m.status}
                     </span>
                   )}
                 </div>
 
                 {/* Bottom row: Capabilities & Specs */}
-                <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-mono">
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground font-mono">
                   {m.specs?.contextWindow && <span>{m.specs.contextWindow.split(' ')[0]} ctx</span>}
-                  {m.capabilities?.vision && (
-                    <>
-                      <span>•</span>
-                      <span className="text-purple-400 flex items-center gap-0.5">
-                        <Sparkle size={10} weight="fill" />
-                        Vision
-                      </span>
-                    </>
-                  )}
-                  {m.capabilities?.reasoning && (
-                    <>
-                      <span>•</span>
-                      <span className="text-blue-400 flex items-center gap-0.5">
-                        <Brain size={10} weight="fill" />
-                        Thinking
-                      </span>
-                    </>
-                  )}
-                  {m.capabilities?.toolCalling && (
-                    <>
-                      <span>•</span>
-                      <span className="text-emerald-400 flex items-center gap-0.5">
-                        <Wrench size={10} weight="fill" />
-                        Tools
-                      </span>
-                    </>
-                  )}
+                  {m.capabilities?.vision && <span>· Vision</span>}
+                  {m.capabilities?.reasoning && <span>· Thinking</span>}
+                  {m.capabilities?.toolCalling && <span>· Tools</span>}
                 </div>
               </div>
             );
@@ -155,18 +129,17 @@ export const CloudModelList: React.FC<CloudModelListProps> = ({
       </div>
 
       {/* ── Providers Section Under Model List ────────────────────────── */}
-      <div className="shrink-0 border-t border-border bg-[#09090b] p-2.5 flex flex-col gap-1.5">
+      <div className="shrink-0 border-t border-border bg-card p-2.5 flex flex-col gap-1.5">
         <div className="flex items-center justify-between px-1">
-          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider font-mono flex items-center gap-1.5">
-            <Globe size={11} className="text-primary" />
-            Cloud Providers
+          <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+            <Globe size={12} />
+            Providers
           </span>
-          <span className="text-[10px] font-mono text-muted-foreground/60">
-            {filteredModels.length} models
+          <span className="text-[11px] font-mono text-muted-foreground">
+            {filteredModels.length}
           </span>
         </div>
 
-        {/* Provider Pills / Buttons Grid */}
         <div className="grid grid-cols-2 gap-1.5 pt-0.5">
           {CLOUD_PROVIDERS.map((p) => {
             const isSelected = selectedProvider === p.id;
@@ -177,23 +150,17 @@ export const CloudModelList: React.FC<CloudModelListProps> = ({
                 key={p.id}
                 type="button"
                 onClick={() => onSelectProvider(p.id)}
-                className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-mono transition-all cursor-pointer ${
+                className={`flex items-center justify-between px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                   isSelected
-                    ? 'bg-primary text-primary-foreground font-bold shadow-sm ring-1 ring-primary/40'
-                    : 'bg-white/5 border border-white/10 text-muted-foreground hover:text-foreground hover:bg-white/10'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-muted/50 border border-border text-muted-foreground hover:text-foreground hover:bg-muted'
                 }`}
               >
                 <div className="flex items-center gap-1.5 truncate">
                   {p.id !== 'all' && <ProviderIcon provider={p.id} size={12} />}
                   <span className="truncate">{p.label}</span>
                 </div>
-                <span
-                  className={`text-[9px] px-1 py-0.2 rounded-full font-bold ml-1 shrink-0 ${
-                    isSelected
-                      ? 'bg-primary-foreground/20 text-primary-foreground'
-                      : 'bg-white/5 text-muted-foreground'
-                  }`}
-                >
+                <span className="text-[11px] font-mono opacity-75 ml-1 shrink-0">
                   {count}
                 </span>
               </button>

@@ -62,7 +62,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
             className="group flex flex-col p-2 rounded-md hover:bg-muted/40 cursor-pointer transition-colors border border-transparent hover:border-border relative"
           >
             <div className="flex items-center gap-2">
-              <MessageSquare className="w-3.5 h-3.5 text-muted-foreground group-hover:text-accent" />
+              <MessageSquare className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground" />
               <span className="text-[13px] text-foreground/90 group-hover:text-foreground truncate font-medium">
                 {session.title}
               </span>

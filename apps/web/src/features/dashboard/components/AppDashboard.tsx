@@ -4,10 +4,11 @@
  *              main chat canvas, and top-level view routing (chat / registry / settings).
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useDashboardState } from '../hooks/useDashboardState';
 import { useChatSessions } from '@src/shared/hooks/useChatSessions';
+import { useChatStore } from '@src/stores/useChatStore';
 import { AppRouter } from '@src/app/router';
 import { AVAILABLE_MODELS } from '@shared/config/models';
 import { useTheme } from '@src/shared/context/ThemeContext';
@@ -17,18 +18,19 @@ import {
   SettingsIcon as Settings,
   Trash2Icon as Trash2,
   ChevronRightIcon as ChevronRight,
-  UserIcon as User,
-  FolderIcon,
 } from '@animateicons/react/lucide';
 import {
   Plus,
   PanelLeftOpen,
+  PanelLeftClose,
   MessageSquare,
   Library,
   FolderPlus,
   MoreHorizontal,
   Folder,
   Terminal,
+  Search,
+  X,
 } from 'lucide-react';
 import { toast } from '@src/shared/components/ui/sonner';
 import { CommandPalette } from '@src/shared/components/CommandPalette';
@@ -37,22 +39,24 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
-  const isCodePanelOpen = useAppStore((s) => s.codeBlockPanelOpen);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showNewFolderInput, setShowNewFolderInput] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
   const [isMobile, setIsMobile] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
-    const handleResize = () => {
+    const syncViewport = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
       if (mobile) setSidebarOpen(false);
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, [setSidebarOpen]);
 
   const {
     activeMode,
@@ -104,7 +108,25 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     switchSession(newId);
   };
 
-  const allModels = [...AVAILABLE_MODELS, ...localLibraryModels];
+  const allModels = useMemo(
+    () => [...AVAILABLE_MODELS, ...localLibraryModels],
+    [localLibraryModels]
+  );
+
+  const handleCreateFolderSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (!trimmed) return;
+    createFolder(trimmed);
+    setNewFolderName('');
+    setShowNewFolderInput(false);
+    toast.success(`Folder "${trimmed}" created`);
+  };
+
+  const handleClearAllHistory = () => {
+    useChatStore.getState().clearAllHistory();
+    window.dispatchEvent(new CustomEvent('nyx:chat-history-cleared'));
+  };
 
   return (
     <ErrorBoundary name="AppDashboard">
@@ -117,7 +139,7 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSidebarOpen(false)}
-              className="fixed inset-0 bg-black/40 backdrop-blur-sm z-10 cursor-pointer"
+              className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 cursor-pointer"
             />
           )}
         </AnimatePresence>
@@ -130,13 +152,29 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
             opacity: sidebarOpen ? 1 : 0,
           }}
           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          className={`flex-shrink-0 flex border-r border-border h-full bg-card overflow-hidden z-20 ${
-            isMobile && sidebarOpen ? 'absolute left-0 top-0 bottom-0 shadow-2xl' : 'relative'
+          className={`flex-shrink-0 flex border-r border-border h-full bg-card overflow-hidden ${
+            isMobile && sidebarOpen
+              ? 'fixed left-0 top-0 bottom-0 z-50 shadow-2xl'
+              : 'relative z-20'
           }`}
         >
-          <div className="flex flex-col h-full min-w-full bg-card">
+          <div className="flex flex-col h-full min-w-[220px] bg-card">
             {/* Top Primary Actions */}
             <div className="px-3 pt-3 pb-2 space-y-1">
+              <div className="flex items-center justify-between px-1 pb-1.5">
+                <span className="text-[11px] font-semibold tracking-wider uppercase text-muted-foreground select-none">
+                  NYX
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(false)}
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                >
+                  <PanelLeftClose size={14} />
+                </button>
+              </div>
               <div
                 className={`w-full flex items-center justify-between rounded-md text-xs font-medium transition-all ${
                   activeMode === 'chat'
@@ -147,6 +185,7 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                 <button
                   onClick={() => {
                     setActiveMode('chat');
+                    if (isMobile) setSidebarOpen(false);
                   }}
                   className="flex-1 flex items-center gap-2.5 px-3 py-2 text-left cursor-pointer outline-none"
                 >
@@ -165,7 +204,9 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                     if (activeMode !== 'chat') {
                       setActiveMode('chat');
                     }
+                    if (isMobile) setSidebarOpen(false);
                   }}
+                  aria-label="New conversation"
                   className="mr-1.5 p-1 rounded border border-border bg-background/50 hover:bg-muted text-muted-foreground hover:text-foreground transition-all cursor-pointer flex items-center justify-center shrink-0 w-6 h-6"
                   title="New Conversation"
                 >
@@ -184,9 +225,10 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                 <button
                   onClick={() => {
                     setActiveMode('opencode');
+                    if (isMobile) setSidebarOpen(false);
                   }}
                   className="flex-1 flex items-center gap-2.5 px-3 py-2 text-left cursor-pointer outline-none"
-                  title="OpenCode AI Agent CLI"
+                  title="OpenCode CLI"
                 >
                   <Terminal
                     size={13}
@@ -195,25 +237,76 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                   <span>OpenCode</span>
                 </button>
               </div>
+
+              {/* Conversation Search */}
+              <div className="relative pt-1.5">
+                <Search
+                  size={12}
+                  className="absolute left-2.5 top-[calc(50%+3px)] -translate-y-1/2 text-muted-foreground pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search chats..."
+                  aria-label="Search conversations"
+                  className="w-full h-7 pl-7 pr-6 rounded-md bg-input border border-border text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-border-strong transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-1.5 top-[calc(50%+3px)] -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Folders and Chat Session List */}
-            <div className="flex-1 overflow-y-auto px-2 space-y-1.5 scrollbar-none pt-3">
+            <div className="flex-1 overflow-y-auto px-2 space-y-1.5 custom-scrollbar pt-2">
               <div className="flex items-center justify-between px-2.5 pb-1">
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest">
+                <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                   Chats
                 </span>
                 <button
-                  onClick={() => {
-                    const name = prompt('New Folder Name:');
-                    if (name) createFolder(name);
-                  }}
-                  className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-1"
+                  type="button"
+                  onClick={() => setShowNewFolderInput((v) => !v)}
+                  className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-1 rounded hover:bg-muted/60"
                   title="New Folder"
+                  aria-label="Create new folder"
                 >
                   <FolderPlus size={13} />
                 </button>
               </div>
+
+              {showNewFolderInput && (
+                <form onSubmit={handleCreateFolderSubmit} className="px-1.5 pb-1 flex items-center gap-1">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newFolderName}
+                    onChange={(e) => setNewFolderName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setShowNewFolderInput(false);
+                        setNewFolderName('');
+                      }
+                    }}
+                    placeholder="Folder name..."
+                    aria-label="New folder name"
+                    className="flex-1 min-w-0 h-7 px-2 rounded-md bg-input border border-border-strong text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="h-7 px-2 rounded-md bg-primary text-primary-foreground text-[11px] font-semibold cursor-pointer hover:opacity-90 shrink-0"
+                  >
+                    Add
+                  </button>
+                </form>
+              )}
 
               <div className="space-y-0.5">
                 <AnimatePresence>
@@ -229,6 +322,7 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                         onSelectSession={(id: string) => {
                           switchSession(id);
                           if (activeMode !== 'chat') setActiveMode('chat');
+                          if (isMobile) setSidebarOpen(false);
                         }}
                         onDeleteSession={deleteSession}
                         updateSessionMeta={updateSessionMeta}
@@ -249,6 +343,7 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                           if (activeMode !== 'chat') {
                             setActiveMode('chat');
                           }
+                          if (isMobile) setSidebarOpen(false);
                         }}
                         onDelete={() => deleteSession(session.id)}
                         folders={folders}
@@ -258,10 +353,10 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                       />
                     ))}
 
-                  {filteredSessions.length === 0 && folders?.length === 0 && (
-                    <div className="text-left py-4 pl-4">
-                      <p className="text-[10px] text-muted-foreground/60 font-medium">
-                        No conversations yet
+                  {filteredSessions.length === 0 && (folders?.length === 0 || searchQuery.trim().length > 0) && (
+                    <div className="text-left py-4 px-3">
+                      <p className="text-xs text-muted-foreground/70 font-medium">
+                        {searchQuery.trim() ? `No matches for "${searchQuery}"` : 'No conversations yet'}
                       </p>
                     </div>
                   )}
@@ -269,39 +364,30 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
               </div>
             </div>
 
-            {/* Bottom Section (Horizontal Navigation Grid) */}
-            <div className="px-3 py-3.5 border-t border-border mt-auto space-y-3">
-              <div className="grid grid-cols-2 gap-1.5 px-1">
-                {[
-                  { mode: 'registry', icon: Library, label: 'Models' },
-                  { mode: 'settings', icon: Settings, label: 'Settings' },
-                ].map(({ mode, icon: Icon, label }) => (
-                  <button
-                    key={mode}
-                    onClick={() => {
-                      setActiveMode(mode as any);
-                    }}
-                    title={label}
-                    className={`flex flex-col items-center justify-center gap-1 rounded-lg transition-all cursor-pointer p-2 hover:bg-muted/50 ${
-                      activeMode === mode
-                        ? 'text-foreground bg-muted border border-border'
-                        : 'text-muted-foreground hover:text-foreground border border-transparent'
-                    }`}
-                  >
-                    <Icon
-                      size={14}
-                      className={activeMode === mode ? 'text-primary' : 'text-muted-foreground'}
-                    />
-                    <span
-                      className={`text-[9px] font-medium leading-none tracking-tight ${
-                        activeMode === mode ? 'text-foreground' : 'text-muted-foreground/70'
-                      }`}
-                    >
-                      {label}
-                    </span>
-                  </button>
-                ))}
-              </div>
+            {/* Bottom Navigation Links */}
+            <div className="px-2 py-2.5 border-t border-border mt-auto flex items-center gap-1">
+              {[
+                { mode: 'registry', icon: Library, label: 'Models' },
+                { mode: 'settings', icon: Settings, label: 'Settings' },
+              ].map(({ mode, icon: Icon, label }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    setActiveMode(mode as any);
+                    if (isMobile) setSidebarOpen(false);
+                  }}
+                  title={label}
+                  className={`flex-1 flex items-center justify-center gap-1.5 rounded-md transition-colors cursor-pointer py-1.5 px-2 text-xs font-medium ${
+                    activeMode === mode
+                      ? 'text-foreground bg-muted'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                  }`}
+                >
+                  <Icon size={13} />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
           </div>
         </motion.aside>
@@ -313,10 +399,10 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
               initial={{ opacity: 0, x: -10 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -10 }}
-              whileHover={{ scale: 1.05, backgroundColor: 'var(--muted)' }}
-              whileTap={{ scale: 0.95 }}
               onClick={() => setSidebarOpen(true)}
-              className="absolute top-[7px] left-3.5 z-30 p-1.5 rounded-md bg-secondary hover:bg-muted border border-border text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+              aria-label="Open sidebar"
+              title="Open sidebar"
+              className="absolute top-[7px] left-3.5 z-30 p-1.5 rounded-md bg-card hover:bg-muted border border-border text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
               <PanelLeftOpen size={14} />
             </motion.button>
@@ -333,10 +419,7 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
             statuses={statuses}
             chatSessions={activeSessions as any}
             sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => {
-              if (isCodePanelOpen) return;
-              toggleSidebar();
-            }}
+            onToggleSidebar={toggleSidebar}
             models={models}
             setModel={setModel}
             updateApiKey={updateApiKey}
@@ -352,7 +435,7 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
           activeMode={activeMode as any}
           setActiveMode={setActiveMode as any}
           createSession={createSession as any}
-          clearHistory={() => {}}
+          clearHistory={handleClearAllHistory}
           models={models}
           setModel={setModel}
           allModels={allModels}

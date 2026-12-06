@@ -69,35 +69,3 @@ export const RegistryIcon = React.memo(() => (
 ));
 
 RegistryIcon.displayName = 'RegistryIcon';
-
-export const NyxLoader = React.memo(
-  ({ size = 28, className = '' }: { size?: number; className?: string }) => {
-    return (
-      <div
-        style={{ width: size, height: size }}
-        className={`animate-spin rounded-full border-2 border-primary border-t-transparent ${className} shrink-0`}
-      />
-    );
-  }
-);
-NyxLoader.displayName = 'NyxLoader';
-
-export const CatLoader = React.memo(
-  ({ size = 28, className = '' }: { size?: number; className?: string }) => {
-    return (
-      <div
-        style={{ width: size, height: size }}
-        className={`animate-pulse rounded-full border-2 border-primary/50 bg-primary/20 ${className} shrink-0`}
-      />
-    );
-  }
-);
-CatLoader.displayName = 'CatLoader';
-
-export const AnimatedLogo = React.memo(
-  ({ size = 28, className = '' }: { size?: number; className?: string }) => {
-    return <Logo size={size} className={`animate-pulse ${className}`} />;
-  }
-);
-AnimatedLogo.displayName = 'AnimatedLogo';
-

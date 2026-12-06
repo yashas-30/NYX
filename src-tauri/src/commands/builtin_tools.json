@@ -3,7 +3,7 @@
     "type": "function",
     "function": {
       "name": "web_search",
-      "description": "Search the web for current information.",
+      "description": "Search the web for real-time information, authoritative sources, documentation, and research data.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -20,56 +20,31 @@
   {
     "type": "function",
     "function": {
-      "name": "search_images",
-      "description": "Search the web for high-resolution images, photos, illustrations, or diagrams. Returns image titles, direct URLs, and source attribution.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "query": {
-            "type": "string",
-            "description": "The search query describing the image/visual subject to look for"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Maximum number of images to return (1-6, default: 3)"
-          }
-        },
-        "required": ["query"]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "search_videos",
-      "description": "Search YouTube and web platforms for relevant video tutorials, explanations, demonstrations, or clips.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "query": {
-            "type": "string",
-            "description": "The topic, keyword, or title to find videos for"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Maximum number of videos to return (1-4, default: 2)"
-          }
-        },
-        "required": ["query"]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
       "name": "diagram_design",
-      "description": "Generate or update a technical diagram, flowchart, sequence map, or system architecture rendered as clean, responsive SVG in the visual viewer.",
+      "description": "Render a technical diagram, flowchart, sequence map, or system architecture adhering to diagram-design editorial standards. YOU (the model) must author and supply the complete, production-grade SVG markup in 'svg' (or valid Mermaid in 'mermaid').",
       "parameters": {
         "type": "object",
         "properties": {
-          "title": { "type": "string", "description": "Title of the diagram" },
-          "prompt": { "type": "string", "description": "The description or concept to visualize" },
-          "svg": { "type": "string", "description": "Clean, complete SVG code for the diagram" }
+          "title": { "type": "string", "description": "Title of the diagram." },
+          "svg": { "type": "string", "description": "The complete, well-formed SVG markup authored by the model following diagram-design standards (4px grid, Instrument Serif title, Geist labels, Geist Mono sublabels, orthogonal r=8 elbow connectors with masked labels, and legend strip)." },
+          "mermaid": { "type": "string", "description": "Optional valid Mermaid flowchart/graph markup authored by the model to compile into an editorial SVG." },
+          "prompt": { "type": "string", "description": "The concept, requirements, or specification being visualized." }
+        },
+        "required": ["title"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "create_presentation",
+      "description": "Synthesize an executive-grade Slidev presentation deck using Slidev grammar (delimiters '---', YAML frontmatter, layout directives: cover, two-cols, fact, quote, section, end, slot syntax '::right::', and presenter notes '<!-- note: ... -->').",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "Title of the presentation." },
+          "topic": { "type": "string", "description": "The subject or theme of the presentation." },
+          "slides_content": { "type": "string", "description": "The slide outlines, narrative data, bullet points, or raw Slidev markdown to compile." }
         },
         "required": ["title"]
       }

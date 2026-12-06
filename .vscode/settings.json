@@ -1,15 +1,9 @@
 {
   "css.lint.unknownAtRules": "ignore",
-  "python.defaultInterpreterPath": "C:/Users/yasha/AppData/Local/Microsoft/WindowsApps/PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0/python.exe",
-  "python.pythonPath": "C:/Users/yasha/AppData/Local/Microsoft/WindowsApps/PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0/python.exe",
-  "python.analysis.extraPaths": [
-    "C:/Users/yasha/AppData/Local/Packages/PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0/LocalCache/local-packages/Python313/site-packages"
-  ],
-  "python.autoComplete.extraPaths": [
-    "C:/Users/yasha/AppData/Local/Packages/PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0/LocalCache/local-packages/Python313/site-packages"
-  ],
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
   "rust-analyzer.linkedProjects": [
     "./src-tauri/Cargo.toml"
   ],
-  "chat.disableAIFeatures": false
+  "chat.disableAIFeatures": false,
+  "python.terminal.useEnvFile": true
 }

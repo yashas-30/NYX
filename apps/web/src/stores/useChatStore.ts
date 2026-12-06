@@ -99,12 +99,17 @@ function mapRustSession(s: any): ChatSession {
       timestamp: m.timestamp,
       model: m.model,
       isPinned: m.is_pinned ?? m.isPinned ?? false,
+      status: m.status ?? null,
+      metadata: m.metadata ?? null,
       metrics: m.metrics ?? null,
-      attachments: m.attachments ?? null,
+      attachments: Array.isArray(m.attachments) ? m.attachments : null,
       reasoning: m.reasoning ?? null,
-      toolCalls: m.tool_calls ?? m.toolCalls ?? null,
+      thinkingTimeMs: m.thinkingTimeMs ?? m.thinking_time_ms ?? null,
+      toolCalls: m.toolCalls ?? m.tool_calls ?? null,
+      artifacts: m.artifacts ?? null,
       citations: m.citations ?? null,
-      images: m.images ?? null,
+      images: Array.isArray(m.images) ? m.images : null,
+      videos: Array.isArray(m.videos) ? m.videos : null,
     })),
     createdAt: s.created_at ?? s.createdAt ?? Date.now(),
     updatedAt: s.updated_at ?? s.updatedAt ?? Date.now(),
@@ -118,31 +123,33 @@ function toRustPayload(session: ChatSession): any {
   return {
     id: session.id,
     title: session.title,
-    messages: session.messages
-      .filter((m: any) => m.status !== 'error')
-      .map((m: any) => ({
-        id: m.id ?? null,
-        role: m.role,
-        content: m.content,
-        timestamp: m.timestamp ?? null,
-        is_pinned: m.isPinned ?? false,
-        metrics: m.metrics ?? null,
-        attachments: m.attachments ?? null,
-        model: m.model ?? null,
-        reasoning: m.reasoning ?? null,
-        tool_calls: m.toolCalls ?? null,
-        citations: m.citations ?? null,
-        // Store images as lightweight descriptors (url + name) — base64 data is excluded
-        // to avoid bloating the SQLite database; proxied data can be re-fetched on load.
-        images: m.images
-          ? (m.images as any[]).map((img: any) => ({
-              url: img.url ?? null,
-              name: img.name ?? null,
-              aspectRatio: img.aspectRatio ?? null,
-              engine: img.engine ?? null,
-            }))
-          : null,
-      })),
+    messages: session.messages.map((m: any) => ({
+      id: m.id ?? null,
+      role: m.role,
+      content: m.content,
+      timestamp: m.timestamp ?? null,
+      is_pinned: m.isPinned ?? false,
+      status: m.status ?? null,
+      metadata: m.metadata ?? null,
+      metrics: m.metrics ?? null,
+      attachments: m.attachments ?? null,
+      model: m.model ?? null,
+      reasoning: m.reasoning ?? null,
+      thinkingTimeMs: m.thinkingTimeMs ?? null,
+      toolCalls: m.toolCalls ?? null,
+      artifacts: m.artifacts ?? null,
+      citations: m.citations ?? null,
+      // Store images as lightweight descriptors (url + name) — base64 data is excluded
+      // to avoid bloating the SQLite database; proxied data can be re-fetched on load.
+      images: m.images
+        ? (m.images as any[]).map((img: any) => ({
+            url: img.url ?? null,
+            name: img.name ?? null,
+            aspectRatio: img.aspectRatio ?? null,
+            engine: img.engine ?? null,
+          }))
+        : null,
+    })),
     folder_id: session.folderId ?? null,
     tags: session.tags ?? null,
     share_id: null,
@@ -171,6 +178,7 @@ interface ChatStoreState {
     sid: string,
     meta: { folderId?: string | null; tags?: string | null }
   ) => void;
+  clearAllHistory: () => void;
 
   // Getters (computed properties)
   getSessions: () => ChatSession[];
@@ -181,11 +189,7 @@ interface ChatStoreState {
 export const useChatStore = create<ChatStoreState>((set, get) => {
   const persistSessions = (sessions: ChatSession[]) => {
     try {
-      const filteredSessions = sessions.map((s) => ({
-        ...s,
-        messages: s.messages.filter((m) => m.status !== 'error'),
-      }));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(filteredSessions.slice(0, MAX_SESSIONS)));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, MAX_SESSIONS)));
     } catch (e: any) {
       console.warn('[useChatStore] Failed to save sessions to localStorage:', e);
     }
@@ -484,5 +488,25 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
         return { regularSessions: updatedSessions };
       });
     },
+
+    clearAllHistory: () => {
+      set({
+        regularSessions: [],
+        activeSid: null,
+        folders: [],
+      });
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (e) {
+        console.warn('[useChatStore] Failed to clear localStorage:', e);
+      }
+    },
   };
 });
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('nyx:chat-history-cleared', () => {
+    useChatStore.getState().clearAllHistory();
+  });
+}
+

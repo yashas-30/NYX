@@ -11,6 +11,7 @@ pub mod tools;
 pub mod observability;
 pub mod db;
 pub mod opencode;
+pub mod document;
 
 pub use dialog::*;
 pub use window::*;

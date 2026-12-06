@@ -131,18 +131,17 @@ NYX connects natively to 5 premier AI providers, giving you access to **40 curat
 
 ---
 
-### 4. 📊 Slidev & PowerPoint (PPTX) Studio
+### 4. 📊 Pure Slidev Presentation Studio
 
-Turn any idea, topic, or document into a presentation with zero formatting hassle:
+Turn any idea, topic, or document into an executive presentation with zero formatting hassle:
 
-- **Structural Slidev Engine**: Automatically generates slides using clean Slidev Markdown grammar (`layout: cover | two-cols | fact | quote | section`, `::right::` slot partitioning, presenter notes).
-- **Layout-Specific Text Budgets**: Prevents slide text overflows by calculating optimal density per slide type.
-- **One-Click Export to PowerPoint (`.pptx`)**: Generates real Microsoft PowerPoint files with custom styled visual cards, bold titles, and responsive geometries via `pptxgenjs`.
-- **Interactive Presentation Deck**:
-  - **Full-Screen Presentation Mode** with smooth slide transitions.
-  - **Slide Overview Grid**: Thumbnail view to jump to any slide instantly.
-  - **Live Drawing Canvas**: Annotate, highlight, and draw directly over your slides during a presentation.
-  - **PDF Export**: Print-ready high-resolution slides.
+- **Structural Slidev Engine**: Automatically generates slides using clean Slidev Markdown grammar (`layout: cover | two-cols | fact | quote | section | default | end`, `::right::` slot partitioning, and `<!-- note: ... -->` presenter notes).
+- **Official `@slidev/parser` Integration**: Operates purely on Slidev grammar and AST conventions for standard deck compilation.
+- **Interactive Presentation Deck Viewer**:
+  - **Full-Screen Presentation Mode** (`F` / button) with smooth keyboard navigation (`ArrowRight`, `ArrowLeft`, `Space`, `Escape`).
+  - **Collapsible Presenter Notes Drawer**: Real-time talking points and web-grounded citations.
+  - **Copy & Download**: One-click Slidev Markdown copy and `.md` file download.
+  - **True Black Obsidian Canvas**: Elegant presentation styling adhering to `DESIGN.md`.
 
 ---
 

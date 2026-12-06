@@ -1,2 +1,2 @@
-export { SettingsPage } from './components/SettingsPage';
-export { SettingsView } from './components/SettingsView';
+export { SettingsView, SettingsView as SettingsPage } from './components/SettingsView';
+export { DataStorageSettings } from './components/DataStorageSettings';

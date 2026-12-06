@@ -153,6 +153,7 @@ export class AIService {
  */
 export function getDefaultMaxTokens(provider: string): number {
   switch (provider) {
+    case 'nvidia-nim':
     case 'openrouter':
     case 'gemini':
       return 8_192;

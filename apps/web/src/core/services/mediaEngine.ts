@@ -151,6 +151,23 @@ export function getDomainFaviconUrl(domainOrUrl: string): string {
 // Real Web Image Search Engines: DuckDuckGo Images + Bing Images
 // ─────────────────────────────────────────────────────────────────────────────
 
+export function unwrapImageUrl(url: string): string {
+  if (!url || typeof url !== 'string') return '';
+  let cleaned = url.trim().replace(/^<|>$/g, '');
+  if (cleaned.includes('_next/image') || cleaned.includes('proxy?') || cleaned.includes('image?')) {
+    const match = cleaned.match(/[?&](?:url|src|img|u)=([^&]+)/i);
+    if (match && match[1]) {
+      try {
+        const decoded = decodeURIComponent(match[1]);
+        if (decoded.startsWith('http://') || decoded.startsWith('https://')) {
+          return decoded;
+        }
+      } catch {}
+    }
+  }
+  return cleaned;
+}
+
 export async function fetchBingWebImages(query: string, limit = 6): Promise<ExtractedImage[]> {
   if (!query?.trim()) return [];
   const cleanQ = query.trim().replace(/['"“”#]/g, '');
@@ -167,10 +184,10 @@ export async function fetchBingWebImages(query: string, limit = 6): Promise<Extr
           return items
             .filter((it: any) => it?.url && typeof it.url === 'string' && it.url.startsWith('http'))
             .map((it: any) => ({
-              url: it.url,
+              url: unwrapImageUrl(it.url),
               title: it.title || cleanQ,
               source: it.source || 'Web (Bing Images)',
-              thumbnailUrl: it.url,
+              thumbnailUrl: it.thumbnail_url || it.url,
             }));
         }
       }
@@ -203,12 +220,13 @@ export async function fetchDuckDuckGoImages(query: string, limit = 6): Promise<E
               item.url.startsWith('http') &&
               !seenUrls.has(item.url)
             ) {
-              seenUrls.add(item.url);
+              const unwrapped = unwrapImageUrl(item.url);
+              seenUrls.add(unwrapped);
               results.push({
-                url: item.url,
+                url: unwrapped,
                 title: (item.title || cleanQ).trim(),
                 source: item.source || 'DuckDuckGo Images',
-                thumbnailUrl: item.url,
+                thumbnailUrl: item.thumbnail_url || item.url,
               });
               if (results.length >= limit) return results;
             }
@@ -371,6 +389,97 @@ export async function searchTopicImages(query: string, limit = 6): Promise<Extra
   return results;
 }
 
+/**
+ * High-precision media search that respects image cardinality:
+ * - 'single': Exactly 1 verified photo of the requested entity
+ * - 'group': 1 verified group photo containing all members together
+ * - 'each': 1 verified photo per distinct named entity
+ */
+export async function searchGroupOrIndividualImages(
+  cleanTopic: string,
+  mode: 'single' | 'group' | 'each' = 'single',
+  explicitEntities?: string[]
+): Promise<ExtractedImage[]> {
+  if (!cleanTopic?.trim() && (!explicitEntities || explicitEntities.length === 0)) {
+    return [];
+  }
+
+  // 1. Explicit Individual Entities ("each" mode with known entities)
+  if (mode === 'each' && explicitEntities && explicitEntities.length > 0) {
+    const cappedEntities = explicitEntities.slice(0, 7);
+    const entityImagePromises = cappedEntities.map(async (entity) => {
+      const imgs = await searchTopicImages(entity, 1);
+      if (imgs.length > 0) {
+        return {
+          ...imgs[0],
+          title: entity,
+        };
+      }
+      return null;
+    });
+    const results = (await Promise.all(entityImagePromises)).filter(
+      (img): img is ExtractedImage => img !== null
+    );
+    if (results.length > 0) {
+      return results;
+    }
+  }
+
+  // 2. Group / Collective query ("group" mode)
+  if (mode === 'group') {
+    // First try a group-targeted query to find a photo containing all members
+    const groupQuery = `${cleanTopic} group photo all members together`;
+    const groupImgs = await searchTopicImages(groupQuery, 1);
+    if (groupImgs.length > 0) {
+      return [
+        {
+          ...groupImgs[0],
+          title: `${cleanTopic} (Group Photo)`,
+        },
+      ];
+    }
+    // Fallback to standard topic query with limit 1
+    const fallbackImgs = await searchTopicImages(cleanTopic, 1);
+    return fallbackImgs.slice(0, 1);
+  }
+
+  // 3. "each" mode without explicit entities yet: fetch up to 4 distinct images
+  if (mode === 'each') {
+    const memberImgs = await searchTopicImages(`${cleanTopic} members`, 6);
+    if (memberImgs.length > 0) return memberImgs;
+  }
+
+  // 4. Single entity ("single" mode or fallback)
+  const singleImgs = await searchTopicImages(cleanTopic, 1);
+  return singleImgs.slice(0, 1);
+}
+
+export function isVideoRelevantToQuery(query: string, videoTitle: string): boolean {
+  if (!query?.trim() || !videoTitle?.trim()) return false;
+  const stopWords = new Set([
+    'the',
+    'and',
+    'for',
+    'with',
+    'video',
+    'videos',
+    'youtube',
+    'clip',
+    'watch',
+    'some',
+    'give',
+    'show',
+  ]);
+  const qTerms = query
+    .toLowerCase()
+    .replace(/[^\w\s]/g, '')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !stopWords.has(t));
+  if (qTerms.length === 0) return true;
+  const vTitleLower = videoTitle.toLowerCase();
+  return qTerms.some((term) => vTitleLower.includes(term));
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Video & Audio Retrieval (Real YouTube & Web Videos)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -520,13 +629,20 @@ export async function searchTopicVideos(query: string, limit = 3): Promise<Extra
         if (Array.isArray(items)) {
           for (const item of items) {
             const vidId = item.video_id || extractYouTubeVideoId(item.url);
+            const title = item.title || cleanQ;
             if (vidId && !seenIds.has(vidId)) {
+              if (
+                !isVideoRelevantToQuery(cleanQ, title) &&
+                items.some((it: any) => isVideoRelevantToQuery(cleanQ, it.title || ''))
+              ) {
+                continue;
+              }
               seenIds.add(vidId);
               results.push({
                 url: item.url || `https://www.youtube.com/watch?v=${vidId}`,
                 previewUrl:
                   item.thumbnail_url || `https://img.youtube.com/vi/${vidId}/hqdefault.jpg`,
-                title: item.title || cleanQ,
+                title,
                 duration: item.duration || '',
                 source: item.source || 'YouTube (DuckDuckGo Video Search)',
                 author: item.uploader || 'YouTube',
@@ -585,6 +701,8 @@ export async function searchTopicVideos(query: string, limit = 3): Promise<Extra
 
             const cleanTitle = (r.title || cleanQ).replace(/<[^>]+>/g, '').trim();
             const uploader = (r.uploader || 'YouTube').trim();
+
+            if (!isVideoRelevantToQuery(cleanQ, cleanTitle)) continue;
 
             // English only filter
             if (isNonEnglishText(cleanTitle) || isNonEnglishText(uploader)) continue;

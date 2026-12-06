@@ -191,9 +191,8 @@ impl DynamicModelRegistry {
             .map_err(|e| e.to_string())?;
 
         let url = match provider {
-            "groq" => "https://api.groq.com/openai/v1/models",
-            "mistral" => "https://api.mistral.ai/v1/models",
             "openrouter" => "https://openrouter.ai/api/v1/models",
+            "nvidia-nim" | "nvidia" => "https://integrate.api.nvidia.com/v1/models",
             _ => return Ok(vec![]),
         };
 
@@ -214,7 +213,7 @@ impl DynamicModelRegistry {
             for m in data {
                 if let Some(id) = m.get("id").and_then(|i| i.as_str()) {
                     let context_len = m.get("context_window").and_then(|c| c.as_u64()).unwrap_or(8192) as usize;
-                    let is_free = id.contains(":free") || provider == "groq";
+                    let is_free = id.contains(":free");
                     discovered.push(DynamicModelSpec {
                         id: id.to_string(),
                         provider: provider.to_string(),
@@ -291,17 +290,17 @@ impl DynamicModelRegistry {
         // Default synthetic fallback if pool is empty
         Ok(DynamicModelSpec {
             id: match role {
-                ModelRole::FastIntentClassifier => "openai/gpt-oss-20b".to_string(),
-                ModelRole::DeepResearchSynthesizer => "gemini-3.5-flash-lite".to_string(),
-                ModelRole::CodeAndArtifactEngine => "codestral-latest".to_string(),
-                ModelRole::ReasoningAndReflection => "openai/gpt-oss-120b".to_string(),
+                ModelRole::FastIntentClassifier => "gemini-2.5-flash".to_string(),
+                ModelRole::DeepResearchSynthesizer => "gemini-2.5-flash".to_string(),
+                ModelRole::CodeAndArtifactEngine => "nvidia/nemotron-3-super-120b-a12b".to_string(),
+                ModelRole::ReasoningAndReflection => "nvidia/nemotron-3-super-120b-a12b:free".to_string(),
                 ModelRole::UniversalFallback => "nvidia/nemotron-3-super-120b-a12b:free".to_string(),
             },
             provider: match role {
-                ModelRole::FastIntentClassifier => "groq".to_string(),
+                ModelRole::FastIntentClassifier => "gemini".to_string(),
                 ModelRole::DeepResearchSynthesizer => "gemini".to_string(),
-                ModelRole::CodeAndArtifactEngine => "mistral".to_string(),
-                ModelRole::ReasoningAndReflection => "groq".to_string(),
+                ModelRole::CodeAndArtifactEngine => "nvidia-nim".to_string(),
+                ModelRole::ReasoningAndReflection => "openrouter".to_string(),
                 ModelRole::UniversalFallback => "openrouter".to_string(),
             },
             context_window: 128000,

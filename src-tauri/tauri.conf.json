@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "NYX",
         "width": 1200,
         "height": 760,
@@ -33,8 +34,8 @@
         "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src": "'self' https://fonts.gstatic.com data:",
         "connect-src": "'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:* https: wss: data: blob:",
-        "img-src": "'self' data: https: blob: asset: http://asset.localhost",
-        "media-src": "'self' data: https: blob: asset: http://asset.localhost"
+        "img-src": "'self' data: http: https: blob: asset: http://asset.localhost",
+        "media-src": "'self' data: http: https: blob: asset: http://asset.localhost"
       },
       "capabilities": ["default"]
     }

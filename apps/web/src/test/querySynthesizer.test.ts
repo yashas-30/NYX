@@ -49,4 +49,18 @@ describe('distillSearchQuery', () => {
     expect(distilled.length).toBeLessThanOrEqual(120);
     expect(distilled.split(/\s+/).length).toBeLessThanOrEqual(12);
   });
+
+  it('rejects deictic and pronoun queries by returning an empty string', () => {
+    expect(distillSearchQuery('who is this')).toBe('');
+    expect(distillSearchQuery('what is this')).toBe('');
+    expect(distillSearchQuery('who is that')).toBe('');
+    expect(distillSearchQuery('what is that')).toBe('');
+    expect(distillSearchQuery('tell me about this')).toBe('');
+    expect(distillSearchQuery('who is he')).toBe('');
+    expect(distillSearchQuery('who are they')).toBe('');
+    expect(distillSearchQuery('who is this person')).toBe('');
+    expect(distillSearchQuery('tell me about the person in this image')).toBe('');
+    expect(distillSearchQuery('describe this picture')).toBe('');
+    expect(distillSearchQuery('this')).toBe('');
+  });
 });

@@ -6,6 +6,10 @@ import { ErrorBoundary } from './shared/components/ErrorBoundary';
 import './i18n';
 import './index.css';
 import * as Sentry from '@sentry/react';
+import { DebugLogger } from './core/utils/DebugLogger';
+
+// Auto-initialize NYX Structured Debug Logger
+DebugLogger.init();
 
 // Expose env to shared packages to avoid compiler warnings about import.meta
 if (typeof globalThis !== 'undefined') {

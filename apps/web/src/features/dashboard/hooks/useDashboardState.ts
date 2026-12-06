@@ -11,7 +11,7 @@ import { useTokenUsage } from '@src/shared/context/TokenUsageContext';
 import { useLocalModels } from '@src/shared/hooks/useLocalModels';
 
 // Modular Hooks
-import { useNyxStore } from '@src/shared/store/useNyxStore';
+import { useNyxStore } from '@src/stores/useNyxStore';
 import { useProviderStatus } from './useProviderStatus';
 
 export const useDashboardState = (onExit?: () => void) => {

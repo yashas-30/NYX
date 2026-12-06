@@ -3,18 +3,11 @@ import { z } from 'zod';
 // Provider definition
 export type ModelProvider =
   | 'gemini'
-  | 'terminal'
-  | 'openai'
-  | 'groq'
-  | 'together'
-  | 'perplexity'
-  | 'anthropic'
   | 'openrouter'
-  | 'deepseek'
-  | 'nyx-native'
   | 'nvidia-nim'
   | 'nvidia'
-  | 'mistral';
+  | 'nyx-native'
+  | 'terminal';
 export type Provider = ModelProvider;
 
 // Telemetry Metrics schema and type
@@ -113,6 +106,7 @@ export const ChatMessageSchema = z.object({
     )
     .optional(),
   reasoning: z.string().optional(),
+  isThinking: z.boolean().optional(),
   thinkingTimeMs: z.number().optional(),
   model: z.string().optional(),
   toolCalls: z.array(z.any()).optional(),
@@ -132,6 +126,8 @@ export const ModelSpecsSchema = z.object({
   maxOutput: z.string(),
   modality: z.string(),
   parameters: z.string().optional(),
+  inputPricing: z.string().optional(),
+  outputPricing: z.string().optional(),
 });
 export type ModelSpecs = z.infer<typeof ModelSpecsSchema>;
 
@@ -144,18 +140,11 @@ export const ModelOptionSchema = z.object({
   name: z.string(),
   provider: z.enum([
     'gemini',
-    'terminal',
-    'openai',
-    'groq',
-    'together',
-    'perplexity',
-    'anthropic',
     'openrouter',
-    'deepseek',
-    'nyx-native',
     'nvidia-nim',
     'nvidia',
-    'mistral',
+    'nyx-native',
+    'terminal',
   ]),
   description: z.string(),
   isLocal: z.boolean().optional(),

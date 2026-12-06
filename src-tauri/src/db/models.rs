@@ -88,6 +88,10 @@ pub struct LongTermMemory {
     /// Raw little-endian f32 bytes (BLOB).
     pub embedding: Vec<u8>,
     pub created_at: i64,
+    #[serde(default)]
+    pub last_accessed_at: Option<i64>,
+    #[serde(default)]
+    pub access_count: Option<i64>,
 }
 
 

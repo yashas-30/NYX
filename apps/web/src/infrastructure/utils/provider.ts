@@ -7,8 +7,6 @@ import { Provider, ModelDefinition } from '../types';
 import {
   GEMINI_MODELS,
   NVIDIA_MODELS,
-  GROQ_MODELS,
-  MISTRAL_MODELS,
   OPENROUTER_MODELS,
   NATIVE_MODELS,
   AVAILABLE_MODELS,
@@ -21,8 +19,6 @@ export const PROVIDER_LABELS: Record<string, string> = {
   openrouter: 'OpenRouter',
   'nvidia-nim': 'NVIDIA NIM',
   nvidia: 'NVIDIA NIM',
-  groq: 'Groq',
-  mistral: 'Mistral AI',
 };
 
 export const CLOUD_PROVIDERS: string[] = [
@@ -30,8 +26,6 @@ export const CLOUD_PROVIDERS: string[] = [
   'openrouter',
   'nvidia-nim',
   'nvidia',
-  'groq',
-  'mistral',
 ];
 
 export const LOCAL_PROVIDERS: string[] = ['nyx-native'];
@@ -43,8 +37,6 @@ export const LOCAL_PROVIDERS: string[] = ['nyx-native'];
 const PROVIDER_SECTIONS: { provider: Provider; models: any[] }[] = [
   { provider: 'gemini', models: GEMINI_MODELS },
   { provider: 'nvidia-nim', models: NVIDIA_MODELS },
-  { provider: 'groq', models: GROQ_MODELS },
-  { provider: 'mistral', models: MISTRAL_MODELS },
   { provider: 'openrouter', models: OPENROUTER_MODELS },
   { provider: 'nyx-native', models: NATIVE_MODELS },
 ];
@@ -59,8 +51,8 @@ const resolveModelIdString = (modelId: any): string => {
   return String(modelId);
 };
 
-import { useNyxStore } from '@src/shared/store/useNyxStore';
-import { useModelStore } from '@src/core/stores/useModelStore';
+import { useNyxStore } from '@src/stores/useNyxStore';
+import { useModelStore } from '@src/stores/useModelStore';
 import { findLocalModelDef } from '@src/shared/hooks/useLocalModels';
 
 /**
@@ -124,13 +116,13 @@ export const detectProvider = (modelId: any, providerHint?: string): Provider =>
   // 4. Explicit provider namespace prefix in model ID
   if (lowerId.startsWith('nvidia-nim/')) return 'nvidia-nim' as Provider;
   if (lowerId.startsWith('gemini/')) return 'gemini' as Provider;
-  if (lowerId.startsWith('groq/')) return 'groq' as Provider;
-  if (lowerId.startsWith('mistral/')) return 'mistral' as Provider;
   if (lowerId.startsWith('openrouter/')) return 'openrouter' as Provider;
 
+  const normHint = providerHint === 'nvidia' ? 'nvidia-nim' : providerHint;
+
   // 5. Provider hint priority: if a specific provider context is hinted, check its own section first
-  if (providerHint) {
-    const hintSection = PROVIDER_SECTIONS.find((s) => s.provider === providerHint);
+  if (normHint) {
+    const hintSection = PROVIDER_SECTIONS.find((s) => s.provider === normHint);
     if (hintSection) {
       const match = hintSection.models.some((m: any) => {
         const mId = m.id.toLowerCase();
@@ -138,7 +130,7 @@ export const detectProvider = (modelId: any, providerHint?: string): Provider =>
         const mName = m.name?.toLowerCase();
         return mId === lowerId || mBase === lowerId || mName === lowerId;
       });
-      if (match) return providerHint as Provider;
+      if (match) return normHint as Provider;
     }
   }
 
@@ -173,34 +165,25 @@ export const detectProvider = (modelId: any, providerHint?: string): Provider =>
     return 'openrouter' as Provider;
   }
 
-  // 9. Mistral standalone models
-  if (
-    lowerId.startsWith('mistral-') ||
-    lowerId.startsWith('ministral-') ||
-    lowerId.startsWith('codestral')
-  ) {
-    return 'mistral' as Provider;
-  }
-
-  // 10. Gemini models
+  // 9. Gemini models
   if (lowerId.startsWith('gemini-') || lowerId.startsWith('gemma-')) {
     return 'gemini' as Provider;
   }
 
-  // 11. Groq models
-  if (lowerId.startsWith('groq/')) {
-    return 'groq' as Provider;
+  // 10. Provider hint fallback for uncatalogued custom models (prioritized over generic prefix matching)
+  if (normHint && CLOUD_PROVIDERS.includes(normHint)) {
+    return normHint as Provider;
   }
 
-  // 12. NVIDIA prefix
+  // 11. NVIDIA prefix
   if (lowerId.startsWith('nvidia/')) {
     return 'nvidia-nim' as Provider;
   }
 
-  // 13. Explicit Cloud Provider Prefixes (for custom models)
+  // 12. Explicit Cloud Provider Prefixes (for custom models)
   if (lowerId.startsWith('huggingface/')) return 'huggingface' as Provider;
 
-  // 14. Default for unknown cloud models
+  // 13. Default for unknown cloud models
   return 'openrouter' as Provider;
 };
 
@@ -237,11 +220,13 @@ export const getEffectiveApiKey = (
   if (key && key !== '') return key;
 
   try {
-    const appKey = (useAppStore.getState().apiKeys as Record<string, string> | undefined)?.[
-      provider
-    ]?.trim();
+    const normProvider = provider === 'nvidia' ? 'nvidia-nim' : provider;
+    const appKeys = useAppStore.getState().apiKeys as Record<string, string> | undefined;
+    const appKey = (appKeys?.[provider] || appKeys?.[normProvider] || (normProvider === 'nvidia-nim' ? appKeys?.['nvidia'] : undefined))?.trim();
     if (appKey && appKey !== '') return appKey;
-    const nyxKey = useNyxStore.getState().apiKeys?.[provider]?.trim();
+
+    const nyxKeys = useNyxStore.getState().apiKeys;
+    const nyxKey = (nyxKeys?.[provider] || nyxKeys?.[normProvider] || (normProvider === 'nvidia-nim' ? nyxKeys?.['nvidia'] : undefined))?.trim();
     if (nyxKey && nyxKey !== '') return nyxKey;
   } catch {
     // Store might not be initialized in tests
@@ -294,36 +279,6 @@ export const getEffectiveApiKey = (
       (process.env.NVIDIA_API_KEY || process.env.NVIDIA_NIM_API_KEY)
     ) {
       return process.env.NVIDIA_API_KEY || process.env.NVIDIA_NIM_API_KEY;
-    }
-  }
-
-  if (provider === 'groq') {
-    const key = apiKeys['groq'];
-    if (key && key.trim() !== '') return key.trim();
-    if (
-      typeof import.meta !== 'undefined' &&
-      (import.meta as any).env &&
-      (import.meta as any).env.VITE_GROQ_API_KEY
-    ) {
-      return (import.meta as any).env.VITE_GROQ_API_KEY;
-    }
-    if (typeof process !== 'undefined' && process.env && process.env.GROQ_API_KEY) {
-      return process.env.GROQ_API_KEY;
-    }
-  }
-
-  if (provider === 'mistral') {
-    const key = apiKeys['mistral'];
-    if (key && key.trim() !== '') return key.trim();
-    if (
-      typeof import.meta !== 'undefined' &&
-      (import.meta as any).env &&
-      (import.meta as any).env.VITE_MISTRAL_API_KEY
-    ) {
-      return (import.meta as any).env.VITE_MISTRAL_API_KEY;
-    }
-    if (typeof process !== 'undefined' && process.env && process.env.MISTRAL_API_KEY) {
-      return process.env.MISTRAL_API_KEY;
     }
   }
 
@@ -483,11 +438,9 @@ export const getModelCapabilities = (modelId: any, providerHint?: string): Model
     lowerId.includes('gpt-4') ||
     lowerId.includes('gpt-3.5') ||
     lowerId.includes('claude-3') ||
-    lowerId.includes('mistral') ||
     lowerId.includes('llama-3') ||
     lowerId.includes('nemotron') ||
-    lowerId.includes('qwen-2.5') ||
-    lowerId.includes('groq/');
+    lowerId.includes('qwen-2.5');
 
   // Context window: catalog → provider-based fallback (only for unknown aliases)
   const modelCtx = availableModel?.specs?.contextWindow

@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useSmoothTypewriter } from '../features/chat/hooks/useSmoothTypewriter';
+import {
+  useSmoothTypewriter,
+  safeSlice,
+  balanceCodeFences,
+  splitMarkdownBlocks,
+} from '../features/chat/hooks/useSmoothTypewriter';
 
 describe('useSmoothTypewriter hook', () => {
   beforeEach(() => {
@@ -169,3 +174,119 @@ describe('useSmoothTypewriter hook', () => {
     expect(result.current.length).toBeLessThanOrEqual('Short'.length);
   });
 });
+
+describe('safeSlice utility', () => {
+  it('returns empty string for non-positive lengths', () => {
+    expect(safeSlice('hello', 0)).toBe('');
+    expect(safeSlice('hello', -5)).toBe('');
+  });
+
+  it('returns full string if length is greater than or equal to string length', () => {
+    expect(safeSlice('hello', 5)).toBe('hello');
+    expect(safeSlice('hello', 10)).toBe('hello');
+  });
+
+  it('slices normal ASCII text without alteration', () => {
+    expect(safeSlice('hello world', 5)).toBe('hello');
+  });
+
+  it('preserves UTF-16 surrogate pairs (e.g. emojis) without tearing into replacement characters', () => {
+    // 🚀 is 2 code units: \uD83D \uDE80
+    const str = 'Hi 🚀!';
+    // 'Hi ' has length 3.
+    // Index 3 is \uD83D (high surrogate), index 4 is \uDE80 (low surrogate).
+    // Slicing at length 4 lands on the high surrogate:
+    const sliced = safeSlice(str, 4);
+    // safeSlice must advance by 1 to include the low surrogate, yielding 'Hi 🚀' (length 5)
+    expect(sliced).toBe('Hi 🚀');
+    expect(sliced.length).toBe(5);
+  });
+});
+
+describe('balanceCodeFences utility', () => {
+  it('returns original string when code fences are even or absent', () => {
+    expect(balanceCodeFences('hello world')).toBe('hello world');
+    expect(balanceCodeFences('```ts\nconst a = 1;\n```')).toBe('```ts\nconst a = 1;\n```');
+  });
+
+  it('closes unclosed code fence with newline when ending without newline', () => {
+    expect(balanceCodeFences('```python\nprint("hi")')).toBe('```python\nprint("hi")\n```');
+  });
+
+  it('closes unclosed code fence without extra newline when ending with newline', () => {
+    expect(balanceCodeFences('```python\nprint("hi")\n')).toBe('```python\nprint("hi")\n```');
+  });
+
+  it('balances unclosed tilde code fences (~)', () => {
+    expect(balanceCodeFences('~~~javascript\nconst a = 1;')).toBe('~~~javascript\nconst a = 1;\n~~~');
+    expect(balanceCodeFences('~~~javascript\nconst a = 1;\n')).toBe('~~~javascript\nconst a = 1;\n~~~');
+  });
+});
+
+describe('splitMarkdownBlocks utility', () => {
+  it('returns empty completed and active blocks for empty input', () => {
+    expect(splitMarkdownBlocks('')).toEqual({ completedBlocks: [], activeBlock: '' });
+  });
+
+  it('returns single block as activeBlock when still streaming and no double newline', () => {
+    const text = 'This is paragraph one still being typed';
+    expect(splitMarkdownBlocks(text)).toEqual({
+      completedBlocks: [],
+      activeBlock: text,
+    });
+  });
+
+  it('splits completed paragraphs and keeps trailing paragraph active', () => {
+    const text = 'Paragraph 1\n\nParagraph 2\n\nParagraph 3 is typing';
+    const result = splitMarkdownBlocks(text);
+    expect(result.completedBlocks).toEqual(['Paragraph 1', 'Paragraph 2']);
+    expect(result.activeBlock).toBe('Paragraph 3 is typing');
+  });
+
+  it('treats all blocks as completed when ending with double newline', () => {
+    const text = 'Paragraph 1\n\nParagraph 2\n\n';
+    const result = splitMarkdownBlocks(text);
+    expect(result.completedBlocks).toEqual(['Paragraph 1', 'Paragraph 2']);
+    expect(result.activeBlock).toBe('');
+  });
+
+  it('does NOT prematurely complete paragraph on a single trailing newline', () => {
+    const text = 'Paragraph 1\n';
+    const result = splitMarkdownBlocks(text);
+    expect(result.completedBlocks).toEqual([]);
+    expect(result.activeBlock).toBe('Paragraph 1');
+  });
+
+  it('does NOT split paragraphs inside unclosed or closed code fences', () => {
+    const text =
+      'Introduction text\n\n```python\ndef foo():\n\n    # blank line inside code\n    return 42\n```\n\nConclusion text typing';
+    const result = splitMarkdownBlocks(text);
+    expect(result.completedBlocks).toEqual([
+      'Introduction text',
+      '```python\ndef foo():\n\n    # blank line inside code\n    return 42\n```',
+    ]);
+    expect(result.activeBlock).toBe('Conclusion text typing');
+  });
+
+  it('keeps code fence inside activeBlock if code fence is unclosed and streaming', () => {
+    const text = 'Intro\n\n```typescript\nconst a = 1;\n\nconst b = 2;';
+    const result = splitMarkdownBlocks(text);
+    expect(result.completedBlocks).toEqual(['Intro']);
+    expect(result.activeBlock).toBe('```typescript\nconst a = 1;\n\nconst b = 2;');
+  });
+
+  it('isolates closed code block into completedBlocks even without double newline preceding next paragraph', () => {
+    const text = 'Intro\n\n```python\nprint(1)\n```\nNext paragraph is active';
+    const result = splitMarkdownBlocks(text);
+    expect(result.completedBlocks).toEqual(['Intro', '```python\nprint(1)\n```']);
+    expect(result.activeBlock).toBe('Next paragraph is active');
+  });
+
+  it('correctly handles tilde (~~~) code blocks', () => {
+    const text = 'Intro\n\n~~~json\n{"a": 1}\n~~~\nActive line';
+    const result = splitMarkdownBlocks(text);
+    expect(result.completedBlocks).toEqual(['Intro', '~~~json\n{"a": 1}\n~~~']);
+    expect(result.activeBlock).toBe('Active line');
+  });
+});
+

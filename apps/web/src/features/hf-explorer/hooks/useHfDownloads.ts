@@ -3,7 +3,9 @@ import { useEffect, useRef } from 'react';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useDownloadStore } from '../../../core/stores/useDownloadStore';
+import { useDownloadStore } from '@src/stores/useDownloadStore';
+import { useModelStore } from '../../../stores/useModelStore';
+import { deriveModelFolderName } from '../lib/utils';
 import type { DownloadProgress } from '../types';
 
 interface RestoredDownload {
@@ -27,44 +29,44 @@ export function useHfDownloads() {
     const unlistens: UnlistenFn[] = [];
 
     const setup = async () => {
+      const isTauri =
+        typeof window !== 'undefined' &&
+        ('__TAURI__' in window || '__TAURI_INTERNALS__' in window);
+      if (!isTauri) return;
+
       // ── Reconcile restored downloads from the backend ─────────────────────
       // On app start, the backend tracks partially-downloaded .gguf.part files.
       // We query these and surface them as "paused" so the user can resume them.
       // Any store entry that the backend has no record for is removed (stale).
       try {
-        const isTauri =
-          typeof window !== 'undefined' &&
-          ('__TAURI__' in window || '__TAURI_INTERNALS__' in window);
-        if (isTauri) {
-          const restored = await invoke<RestoredDownload[]>('hf_get_restored_downloads');
+        const restored = await invoke<RestoredDownload[]>('hf_get_restored_downloads');
 
-          // Surface each restored-but-not-running download as "paused"
-          for (const r of restored) {
-            if (!r.is_running) {
-              const progress = r.total_size > 0 ? (r.downloaded / r.total_size) * 100 : 0;
-              setDownloadState(r.model_id, {
-                status: 'paused',
-                progress,
-                downloaded: r.downloaded,
-                total: r.total_size,
-                error: undefined,
-              });
-            }
+        // Surface each restored-but-not-running download as "paused"
+        for (const r of restored) {
+          if (!r.is_running) {
+            const progress = r.total_size > 0 ? (r.downloaded / r.total_size) * 100 : 0;
+            setDownloadState(r.model_id, {
+              status: 'paused',
+              progress,
+              downloaded: r.downloaded,
+              total: r.total_size,
+              error: undefined,
+            });
           }
+        }
 
-          // Remove any "paused" store entries that the backend has no part file for.
-          // This cleans up entries from models that were cancelled/completed in a
-          // previous session but whose store entries survived as "paused".
-          const storeSnashot = useDownloadStore.getState().downloads;
-          for (const key of Object.keys(storeSnashot)) {
-            if (storeSnashot[key].status !== 'paused') continue;
-            const filename = key.split('/').pop() || key;
-            const backendHasIt = restored.some(
-              (r) => r.model_id === key || r.filename === filename
-            );
-            if (!backendHasIt) {
-              removeDownload(key);
-            }
+        // Remove any "paused" store entries that the backend has no part file for.
+        // This cleans up entries from models that were cancelled/completed in a
+        // previous session but whose store entries survived as "paused".
+        const storeSnashot = useDownloadStore.getState().downloads;
+        for (const key of Object.keys(storeSnashot)) {
+          if (storeSnashot[key].status !== 'paused') continue;
+          const filename = key.split('/').pop() || key;
+          const backendHasIt = restored.some(
+            (r) => r.model_id === key || r.filename === filename
+          );
+          if (!backendHasIt) {
+            removeDownload(key);
           }
         }
       } catch {
@@ -97,6 +99,7 @@ export function useHfDownloads() {
           error: undefined,
         });
         queryClient.invalidateQueries({ queryKey: ['localModels'] });
+        useModelStore.getState().loadLocalLibraryModels().catch(() => {});
         // Remove after 2 s so the user sees the "Done" state briefly
         setTimeout(() => removeDownload(e.payload.model_id), 2000);
       });
@@ -187,12 +190,14 @@ export function useDownloadActions() {
       const repoId = parts.join('/').replace(/^\/+|\/+$/g, '');
       const encodedFn = cleanFn.split('/').map(encodeURIComponent).join('/');
       const url = `https://huggingface.co/${repoId}/resolve/main/${encodedFn}`;
+      const modelFolder = deriveModelFolderName(repoId, cleanFn);
       try {
         await invoke('hf_download_model', {
           url,
           modelId: id,
           filename: cleanFn,
           repoId,
+          modelFolder: modelFolder || undefined,
         });
       } catch (dlErr) {
         console.error('Failed to retry download:', dlErr);

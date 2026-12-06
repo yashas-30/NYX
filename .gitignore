@@ -1,6 +1,10 @@
 # Dependencies
 node_modules/
 .pnpm-store/
+.venv/
+venv/
+__pycache__/
+*.pyc
 
 # Build outputs
 build/
@@ -70,10 +74,14 @@ claude-obsidian/
 *.pptx
 extracted_text*.txt
 test_api.py
+tests/*.py
 scripts/debug-console.cjs
 .aider*
 *.history
+.liveui.json
 openrouter_free_summary.json
 src-tauri/target_check/
-.agents/skills/
+references/slidev/
+.agents/skills/*
+!.agents/skills/slidev/
 skills-lock.json

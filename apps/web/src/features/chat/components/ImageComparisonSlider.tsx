@@ -57,17 +57,19 @@ export const ImageComparisonSlider: React.FC<ImageComparisonSliderProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-2xl animate-in fade-in duration-200 p-4">
-      <div className="relative w-full max-w-5xl h-[80vh] flex flex-col bg-slate-900 border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-xl animate-in fade-in duration-200 p-4">
+      <div className="relative w-full max-w-5xl h-[80vh] flex flex-col bg-card border border-border-strong rounded-xl overflow-hidden shadow-2xl">
         {/* Header Bar */}
-        <div className="px-5 py-3 border-b border-white/10 flex items-center justify-between bg-slate-950/80 backdrop-blur-md">
-          <div className="flex items-center gap-2 text-white font-medium text-sm">
-            <SlidersHorizontal className="w-4 h-4 text-purple-400" />
+        <div className="px-5 py-3 border-b border-border flex items-center justify-between bg-card/95">
+          <div className="flex items-center gap-2 text-foreground font-medium text-sm">
+            <SlidersHorizontal className="w-4 h-4 text-muted-foreground" />
             <span>Visual Iteration Split Comparison</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-xl transition-colors"
+            aria-label="Close comparison"
+            className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -76,7 +78,7 @@ export const ImageComparisonSlider: React.FC<ImageComparisonSliderProps> = ({
         {/* Interactive Comparison Canvas */}
         <div
           ref={containerRef}
-          className="relative flex-1 w-full h-full overflow-hidden select-none cursor-ew-resize bg-slate-950"
+          className="relative flex-1 w-full h-full overflow-hidden select-none cursor-ew-resize bg-background"
           onMouseDown={() => setIsSliding(true)}
           onMouseUp={() => setIsSliding(false)}
           onMouseLeave={() => setIsSliding(false)}
@@ -106,32 +108,32 @@ export const ImageComparisonSlider: React.FC<ImageComparisonSliderProps> = ({
 
           {/* Divider Handle Bar */}
           <div
-            className="absolute top-0 bottom-0 w-1 bg-purple-400 shadow-[0_0_12px_rgba(168,85,247,0.8)] pointer-events-none -translate-x-1/2 z-20"
+            className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_12px_rgba(255,255,255,0.6)] pointer-events-none -translate-x-1/2 z-20"
             style={{ left: `${sliderPosition}%` }}
           >
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-purple-600 border-2 border-white shadow-xl flex items-center justify-center text-white">
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-primary border-2 border-background shadow-xl flex items-center justify-center text-primary-foreground">
               <SlidersHorizontal className="w-4 h-4" />
             </div>
           </div>
 
           {/* Overlay Labels */}
-          <div className="absolute top-4 left-4 bg-black/70 backdrop-blur-md px-3 py-1 rounded-full text-xs font-mono text-purple-300 border border-purple-500/30">
+          <div className="absolute top-4 left-4 bg-card/90 backdrop-blur-md px-3 py-1 rounded-full text-xs font-mono text-foreground border border-border">
             Original (Before)
           </div>
-          <div className="absolute top-4 right-4 bg-black/70 backdrop-blur-md px-3 py-1 rounded-full text-xs font-mono text-emerald-300 border border-emerald-500/30">
+          <div className="absolute top-4 right-4 bg-card/90 backdrop-blur-md px-3 py-1 rounded-full text-xs font-mono text-emerald-400 border border-emerald-500/30">
             Modified (After)
           </div>
         </div>
 
         {/* Footer Prompts Comparison */}
-        <div className="p-4 bg-slate-950 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div className="p-2.5 bg-slate-900/60 rounded-xl border border-white/5">
-            <span className="text-purple-400 font-semibold block mb-0.5">Turn 1 Prompt:</span>
-            <p className="text-slate-300 italic">{beforePrompt}</p>
+        <div className="p-4 bg-card border-t border-border grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="p-3 bg-muted/40 rounded-lg border border-border">
+            <span className="text-foreground font-semibold block mb-0.5">Turn 1 Prompt:</span>
+            <p className="text-muted-foreground italic">{beforePrompt}</p>
           </div>
-          <div className="p-2.5 bg-slate-900/60 rounded-xl border border-white/5">
+          <div className="p-3 bg-muted/40 rounded-lg border border-border">
             <span className="text-emerald-400 font-semibold block mb-0.5">Turn 2 Edit Prompt:</span>
-            <p className="text-slate-300 italic">{afterPrompt}</p>
+            <p className="text-muted-foreground italic">{afterPrompt}</p>
           </div>
         </div>
       </div>

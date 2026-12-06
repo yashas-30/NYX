@@ -19,6 +19,7 @@ import {
 import { toast } from '@src/shared/components/ui/sonner';
 
 import { invoke } from '@tauri-apps/api/core';
+import { executePythonCode } from '@src/workers/usePyodideRunner';
 
 export interface CodeBlockItem {
   code: string;
@@ -41,7 +42,7 @@ export interface CodeBlockPanelProps {
 }
 
 /** Languages that can be rendered directly in an iframe */
-const RENDERABLE_LANGS = new Set(['html', 'svg', 'diagram', 'diagram-design']);
+const RENDERABLE_LANGS = new Set(['html', 'svg', 'diagram', 'diagram-design', 'diagram_design']);
 
 /** Languages that can be executed in native runtime or browser sandbox */
 const EXECUTABLE_LANGS = new Set([
@@ -154,7 +155,7 @@ function buildIframeSrcDoc(code: string, lang: string): string {
     </script>
   `;
 
-  if (lang === 'svg') {
+  if (lang === 'svg' || lang === 'diagram' || lang === 'diagram-design' || lang === 'diagram_design') {
     return `<!DOCTYPE html><html><head><meta charset="UTF-8">${cleanupHook}</head><body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;min-height:100vh">${code}</body></html>`;
   }
 
@@ -622,59 +623,63 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
     const isShell = cleanLang === 'bash' || cleanLang === 'sh' || cleanLang === 'shell';
     const isJs = !isPython && !isShell;
 
-    // Desktop Native Execution (Tauri) for Python or Shell
-    if (isTauriEnv && (isPython || isShell)) {
+    // Python execution via Pyodide WASM Worker Sandbox
+    if (isPython) {
       try {
-        if (isPython) {
-          const tempPath = '.nyx_temp_exec.py';
-          await invoke('fs_write_file', { path: tempPath, content: currentCode, overwrite: true });
-          const res = await invoke<{ stdout: string; stderr: string; exitCode: number }>(
-            'execute_command',
-            {
-              command: `python ${tempPath}`,
-              cwd: '.',
-            }
-          );
-          if (res.stdout) {
-            res.stdout.split('\n').forEach((line) => {
-              if (line) setConsoleLines((prev) => [...prev, { text: line, level: 'log' }]);
-            });
+        const res = await executePythonCode(currentCode);
+        if (res.stdout) {
+          res.stdout.split('\n').forEach((line) => {
+            if (line) setConsoleLines((prev) => [...prev, { text: line, level: 'log' }]);
+          });
+        }
+        if (res.stderr) {
+          res.stderr.split('\n').forEach((line) => {
+            if (line) setConsoleLines((prev) => [...prev, { text: line, level: 'warn' }]);
+          });
+        }
+        if (res.error) {
+          setConsoleLines((prev) => [...prev, { text: res.error!, level: 'error' }]);
+        }
+        if (res.figureBase64) {
+          setConsoleLines((prev) => [
+            ...prev,
+            { text: `[Plot Rendered]: data:image/png;base64,${res.figureBase64}`, level: 'log' },
+          ]);
+        }
+        if (!res.stdout && !res.stderr && !res.error && !res.figureBase64) {
+          setConsoleLines([
+            { text: 'Python executed successfully with no output returned.', level: 'log' },
+          ]);
+        }
+      } catch (err: any) {
+        setConsoleLines([
+          { text: `Python execution error: ${err?.message || String(err)}`, level: 'error' },
+        ]);
+      } finally {
+        setIsRunning(false);
+      }
+      return;
+    }
+
+    // Desktop Native Execution (Tauri) for Shell commands
+    if (isTauriEnv && isShell) {
+      try {
+        const res = await invoke<{ stdout: string; stderr: string; exitCode: number }>(
+          'execute_command',
+          {
+            command: currentCode.trim().split('\n')[0] || 'echo Done',
+            cwd: '.',
           }
-          if (res.stderr) {
-            res.stderr.split('\n').forEach((line) => {
-              if (line)
-                setConsoleLines((prev) => [
-                  ...prev,
-                  { text: line, level: res.exitCode === 0 ? 'warn' : 'error' },
-                ]);
-            });
-          }
-          if (!res.stdout && !res.stderr) {
-            setConsoleLines([
-              {
-                text: `Process exited with code ${res.exitCode}`,
-                level: res.exitCode === 0 ? 'log' : 'warn',
-              },
-            ]);
-          }
-        } else if (isShell) {
-          const res = await invoke<{ stdout: string; stderr: string; exitCode: number }>(
-            'execute_command',
-            {
-              command: currentCode.trim().split('\n')[0] || 'echo Done',
-              cwd: '.',
-            }
-          );
-          if (res.stdout) {
-            res.stdout.split('\n').forEach((line) => {
-              if (line) setConsoleLines((prev) => [...prev, { text: line, level: 'log' }]);
-            });
-          }
-          if (res.stderr) {
-            res.stderr.split('\n').forEach((line) => {
-              if (line) setConsoleLines((prev) => [...prev, { text: line, level: 'error' }]);
-            });
-          }
+        );
+        if (res.stdout) {
+          res.stdout.split('\n').forEach((line) => {
+            if (line) setConsoleLines((prev) => [...prev, { text: line, level: 'log' }]);
+          });
+        }
+        if (res.stderr) {
+          res.stderr.split('\n').forEach((line) => {
+            if (line) setConsoleLines((prev) => [...prev, { text: line, level: 'error' }]);
+          });
         }
       } catch (err: any) {
         setConsoleLines([
@@ -733,20 +738,20 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: '100%', opacity: 0 }}
           transition={{ type: 'spring', stiffness: 350, damping: 32 }}
-          className="fixed md:absolute top-0 right-0 bottom-0 z-40 w-full md:w-1/2 md:max-w-[50%] bg-[#000000] border-l border-white/10 flex flex-col shadow-2xl overflow-hidden font-sans"
+          className="fixed md:absolute top-0 right-0 bottom-0 z-40 w-full md:w-1/2 md:max-w-[50%] bg-background border-l border-border flex flex-col shadow-2xl overflow-hidden font-sans"
         >
           {/* Header */}
-          <div className="h-13 bg-[#09090b] border-b border-white/10 px-4 flex items-center justify-between shrink-0 gap-3">
+          <div className="h-13 bg-card border-b border-border px-4 flex items-center justify-between shrink-0 gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-md bg-white/5 border border-white/10 flex items-center justify-center shrink-0 text-zinc-300">
+              <div className="w-7 h-7 rounded-md bg-muted border border-border flex items-center justify-center shrink-0 text-foreground">
                 <FileCode className="w-4 h-4" />
               </div>
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-xs text-zinc-100 truncate tracking-tight">
+                  <span className="font-semibold text-xs text-foreground truncate tracking-tight">
                     {codeBlock.filename || codeBlock.title || 'Code Block'}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] font-mono text-zinc-400 font-bold uppercase shrink-0">
+                  <span className="px-1.5 py-0.5 rounded bg-muted border border-border text-[10px] font-mono text-muted-foreground font-bold uppercase shrink-0">
                     {cleanLang || 'code'}
                   </span>
                   {codeBlock.isStreaming && (
@@ -756,7 +761,7 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                     </span>
                   )}
                 </div>
-                <span className="text-[10px] font-mono text-zinc-500">
+                <span className="text-[10px] font-mono text-muted-foreground">
                   {lineCount} lines · {charCount} chars
                 </span>
               </div>
@@ -765,40 +770,40 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={handleCopy}
-                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+                className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 title="Copy Code"
               >
                 {copied ? (
-                  <Check className="w-4 h-4 text-emerald-400" />
+                  <Check className="w-4 h-4 text-emerald-500" />
                 ) : (
                   <Copy className="w-4 h-4" />
                 )}
               </button>
               <button
                 onClick={handleDownload}
-                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+                className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 title="Download File"
               >
                 <Download className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setIsEditing((v) => !v)}
-                className={`p-1.5 rounded-md transition-colors cursor-pointer ${isEditing ? 'bg-white/15 text-zinc-100 border border-white/20' : 'hover:bg-white/10 text-zinc-400 hover:text-zinc-100'}`}
+                className={`p-1.5 rounded-md transition-colors cursor-pointer ${isEditing ? 'bg-muted text-foreground border border-border' : 'hover:bg-muted text-muted-foreground hover:text-foreground'}`}
                 title={isEditing ? 'View Highlighted' : 'Edit Code'}
               >
                 <Pencil className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setShowAiPrompt((v) => !v)}
-                className={`p-1.5 rounded-md transition-colors cursor-pointer ${showAiPrompt ? 'bg-primary/20 text-primary border border-primary/30' : 'hover:bg-white/10 text-zinc-400 hover:text-zinc-100'}`}
+                className={`p-1.5 rounded-md transition-colors cursor-pointer ${showAiPrompt ? 'bg-primary/15 text-primary border border-primary/30' : 'hover:bg-muted text-muted-foreground hover:text-foreground'}`}
                 title="Ask AI to Edit"
               >
                 <Sparkles className="w-4 h-4" />
               </button>
-              <div className="w-[1px] h-4 bg-white/10 mx-1" />
+              <div className="w-[1px] h-4 bg-border mx-1" />
               <button
                 onClick={handlePanelClose}
-                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+                className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 title="Close"
               >
                 <X className="w-4 h-4" />
@@ -808,19 +813,19 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
 
           {/* Tab bar — Code | Preview (only shown when preview is available) */}
           {hasPreview && (
-            <div className="flex items-center gap-0 border-b border-white/10 bg-[#09090b] shrink-0">
+            <div className="flex items-center gap-0 border-b border-border bg-card shrink-0">
               <button
                 onClick={() => setActiveTab('code')}
-                className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium transition-colors border-b-2 ${activeTab === 'code' ? 'border-primary text-zinc-100' : 'border-transparent text-zinc-500 hover:text-zinc-300'}`}
+                className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium transition-colors border-b-2 ${activeTab === 'code' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
               >
-                <Code2 className="w-3.5 h-3.5" />
+                <Code2 className="w-4 h-4" />
                 Code
               </button>
               <button
                 onClick={() => setActiveTab('preview')}
-                className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium transition-colors border-b-2 ${activeTab === 'preview' ? 'border-primary text-zinc-100' : 'border-transparent text-zinc-500 hover:text-zinc-300'}`}
+                className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium transition-colors border-b-2 ${activeTab === 'preview' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
               >
-                <MonitorPlay className="w-3.5 h-3.5" />
+                <MonitorPlay className="w-4 h-4" />
                 Live Preview
               </button>
             </div>
@@ -834,7 +839,7 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
                 onSubmit={handleAskAiSubmit}
-                className="bg-[#121214] border-b border-white/10 p-3 flex items-center gap-2 shrink-0 overflow-hidden"
+                className="bg-card border-b border-border p-3 flex items-center gap-2 shrink-0 overflow-hidden"
               >
                 <Sparkles className="w-4 h-4 text-primary shrink-0 ml-1" />
                 <input
@@ -842,7 +847,7 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                   value={aiPrompt}
                   onChange={(e) => setAiPrompt(e.target.value)}
                   placeholder="Ask AI to edit, refactor, or fix this code…"
-                  className="flex-1 bg-black/40 border border-white/10 rounded-md px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-primary/50"
+                  className="flex-1 bg-muted/50 border border-border rounded-md px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary/50"
                   autoFocus
                 />
                 <button
@@ -859,36 +864,36 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
 
           {/* Edit mode action banner */}
           {isEditing && (
-            <div className="bg-[#121214] border-b border-white/10 px-4 py-2 flex items-center justify-between shrink-0 text-xs">
-              <span className="font-mono text-[11px] text-zinc-400">
+            <div className="bg-card border-b border-border px-4 py-2 flex items-center justify-between shrink-0 text-xs">
+              <span className="font-mono text-[11px] text-muted-foreground">
                 Tab = 2 spaces · Esc = Cancel
               </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={handleCancelEdit}
-                  className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 text-[11px] font-medium transition-colors cursor-pointer"
+                  className="px-2.5 py-1 rounded bg-muted hover:bg-muted/80 border border-border text-foreground text-[11px] font-medium transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleSaveEdit}
-                  className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition-colors cursor-pointer shadow-sm"
+                  className="px-2.5 py-1 rounded bg-primary text-primary-foreground text-[11px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer"
                 >
-                  Save Edits
+                  Save & Apply
                 </button>
               </div>
             </div>
           )}
 
           {/* Body */}
-          <div className="flex-1 min-h-0 relative overflow-hidden bg-[#000000]">
+          <div className="flex-1 min-h-0 relative overflow-hidden bg-card">
             {/* ── CODE TAB ── */}
             {activeTab === 'code' &&
               (isEditing ? (
                 <div className="w-full h-full flex overflow-hidden font-mono text-[13px] leading-relaxed">
                   <div
                     ref={lineNumbersRef}
-                    className="w-12 bg-[#09090b] border-r border-white/10 py-3 text-right pr-2.5 text-zinc-600 select-none overflow-hidden shrink-0 font-mono text-[12px]"
+                    className="w-12 bg-muted/40 border-r border-border py-3 text-right pr-2.5 text-muted-foreground/60 select-none overflow-hidden shrink-0 font-mono text-[12px]"
                   >
                     {Array.from({ length: lineCount }).map((_, i) => (
                       <div key={i} className="leading-relaxed">
@@ -905,7 +910,7 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                     spellCheck={false}
                     autoCapitalize="off"
                     autoComplete="off"
-                    className="flex-1 h-full p-3 bg-transparent text-zinc-100 font-mono text-[13px] leading-relaxed resize-none focus:outline-none overflow-auto whitespace-pre selection:bg-primary/30"
+                    className="flex-1 h-full p-3 bg-transparent text-foreground font-mono text-[13px] leading-relaxed resize-none focus:outline-none overflow-auto whitespace-pre selection:bg-primary/20"
                   />
                 </div>
               ) : (
@@ -913,7 +918,7 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                   {/* Line numbers gutter */}
                   <div
                     ref={lineNumbersRef}
-                    className="w-12 bg-[#09090b] border-r border-white/10 py-4 text-right pr-2.5 text-zinc-600 select-none overflow-hidden shrink-0 font-mono text-[12px]"
+                    className="w-12 bg-muted/40 border-r border-border py-4 text-right pr-2.5 text-muted-foreground/60 select-none overflow-hidden shrink-0 font-mono text-[12px]"
                   >
                     {Array.from({ length: lineCount }).map((_, i) => {
                       const lineNum = i + 1;
@@ -987,12 +992,12 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                           animate={{ opacity: 1, y: 0, scale: 1 }}
                           exit={{ opacity: 0, y: 10, scale: 0.9 }}
                           onClick={() => scrollToCodeBottom(true)}
-                          className="sticky bottom-2 float-right mr-2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#18181b]/95 hover:bg-[#27272a] text-zinc-200 hover:text-white text-xs border border-white/15 shadow-xl backdrop-blur-md cursor-pointer transition-all"
+                          className="sticky bottom-2 float-right mr-2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs border border-border shadow-xl backdrop-blur-md cursor-pointer transition-all hover:opacity-90"
                         >
-                          <ArrowDown className="w-3.5 h-3.5 text-primary" />
+                          <ArrowDown className="w-3.5 h-3.5 text-primary-foreground" />
                           <span>Jump to latest</span>
                           {codeBlock.isStreaming && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-primary-foreground animate-pulse" />
                           )}
                         </motion.button>
                       )}
@@ -1016,19 +1021,19 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                       title="Live Preview"
                     />
                   ) : (
-                    <div className="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center bg-[#000000]">
+                    <div className="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center bg-background">
                       {codeBlock?.isStreaming ? (
                         <>
                           <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-                          <p className="text-xs font-mono text-zinc-300 font-semibold">
+                          <p className="text-xs font-mono text-foreground font-semibold">
                             Preparing live preview…
                           </p>
-                          <p className="text-[11px] font-mono text-zinc-500 max-w-sm">
+                          <p className="text-[11px] font-mono text-muted-foreground max-w-sm">
                             Live preview will render automatically once generation is complete.
                           </p>
                         </>
                       ) : (
-                        <span className="text-zinc-500 text-xs font-mono">
+                        <span className="text-muted-foreground text-xs font-mono">
                           No preview available
                         </span>
                       )}
@@ -1038,11 +1043,11 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                   // Multi-language console runner (Python, Node, Shell, JS)
                   <div className="flex flex-col h-full">
                     {/* Run toolbar */}
-                    <div className="flex items-center gap-2 px-4 py-2.5 bg-[#09090b] border-b border-white/10 shrink-0">
+                    <div className="flex items-center gap-2 px-4 py-2.5 bg-card border-b border-border shrink-0">
                       <button
                         onClick={handleRunPreview}
                         disabled={isRunning}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <Play className="w-3.5 h-3.5" />
                         {isRunning ? 'Running…' : 'Run'}
@@ -1050,16 +1055,16 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                       {hasRun && (
                         <button
                           onClick={() => setConsoleLines([])}
-                          className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer px-2 py-1 rounded hover:bg-white/5"
+                          className="text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer px-2 py-1 rounded hover:bg-muted"
                         >
                           Clear
                         </button>
                       )}
-                      <span className="text-[10px] font-mono text-zinc-500">{runtimeLabel}</span>
+                      <span className="text-[10px] font-mono text-muted-foreground">{runtimeLabel}</span>
                     </div>
 
                     {/* Console output */}
-                    <div className="flex-1 overflow-auto p-4 font-mono text-[12px] leading-relaxed bg-[#000000]">
+                    <div className="flex-1 overflow-auto p-4 font-mono text-[12px] leading-relaxed bg-card text-foreground">
                       {!hasRun && (
                         <span className="text-zinc-600 text-[11px]">
                           Press Run to execute the code…

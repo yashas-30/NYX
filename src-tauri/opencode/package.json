@@ -1,9 +1,10 @@
 {
-  "name": "nyx-opencode-cli",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Local OpenCode CLI installation for NYX",
   "dependencies": {
-    "opencode-ai": "^1.18.27"
-  }
+    "NYX": "file:../..",
+    "opencode-ai": "^1.18.30"
+  },
+  "description": "Local OpenCode CLI installation for NYX",
+  "name": "nyx-opencode-cli",
+  "private": true,
+  "version": "1.0.0"
 }

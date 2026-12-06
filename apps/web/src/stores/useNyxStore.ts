@@ -27,21 +27,7 @@ export interface ModelSettings {
   enableSpeculative?: boolean;
 }
 
-export type ActiveMode =
-  | 'chat'
-  | 'registry'
-  | 'settings'
-  | 'compare'
-  | 'workspace'
-  | 'plugins'
-  | 'projects'
-  | 'swarm'
-  | 'git'
-  | 'documents'
-  | 'images'
-  | 'mcp'
-  | 'tasks'
-  | 'ide';
+export type ActiveMode = 'chat' | 'registry' | 'opencode' | 'settings';
 
 export interface NyxState {
   activeMode: ActiveMode;
@@ -320,7 +306,7 @@ export const useNyxStore = create<NyxState>()(
       },
 
       clearApiKeys: async () => {
-        const providers = ['gemini', 'openrouter', 'nvidia-nim', 'groq', 'mistral', 'huggingface'];
+        const providers = ['gemini', 'openrouter', 'nvidia-nim', 'huggingface'];
         for (const provider of providers) {
           try {
             await invoke('vault:delete-key', { provider });
@@ -367,9 +353,22 @@ export const useNyxStore = create<NyxState>()(
       },
 
       loadSecureKeys: async () => {
+        if (
+          typeof window === 'undefined' ||
+          (!('__TAURI__' in window) && !('__TAURI_INTERNALS__' in window))
+        ) {
+          await get().refreshStatuses();
+          return;
+        }
         try {
           // 1. Load keys from native secure device vault (keyring / DPAPI / local persistent vault)
-          const listRes: any = await invoke('vault:list-keys').catch(() => null);
+          let listRes: any = null;
+          try {
+            listRes = await invoke('vault:list-keys');
+          } catch {
+            listRes = null;
+          }
+
           if (
             listRes &&
             listRes.success &&
@@ -379,7 +378,12 @@ export const useNyxStore = create<NyxState>()(
             const keys: Record<string, string> = {};
             await Promise.all(
               listRes.data.map(async (provider: string) => {
-                const getRes: any = await invoke('vault:get-key', { provider }).catch(() => null);
+                let getRes: any = null;
+                try {
+                  getRes = await invoke('vault:get-key', { provider });
+                } catch {
+                  getRes = null;
+                }
                 if (getRes && getRes.success && getRes.data) {
                   keys[provider] = getRes.data;
                 }
@@ -400,7 +404,7 @@ export const useNyxStore = create<NyxState>()(
         set({ apiKeys: updatedKeys });
 
         try {
-          await invoke('vault:delete-key', { provider }).catch(() => {});
+          await invoke('vault:delete-key', { provider });
           return true;
         } catch (err: any) {
           console.error('[Store] Failed to delete vault key:', err);
@@ -409,12 +413,22 @@ export const useNyxStore = create<NyxState>()(
       },
 
       refreshStatuses: async () => {
+        if (
+          typeof window === 'undefined' ||
+          (!('__TAURI__' in window) && !('__TAURI_INTERNALS__' in window))
+        ) {
+          const { apiKeys } = get();
+          const webStatuses: Record<string, 'online' | 'offline' | 'no-key' | 'invalid-key'> = {};
+          for (const p of ['gemini', 'openrouter', 'nvidia-nim']) {
+            webStatuses[p] = apiKeys[p]?.trim() ? 'online' : 'no-key';
+          }
+          set({ statuses: webStatuses });
+          return;
+        }
         // All providers that have API key slots and need status checking
         const cloudProviders: ModelProvider[] = [
           'gemini',
           'openrouter',
-          'groq',
-          'mistral',
           'nvidia-nim',
         ];
         const newStatuses: Record<string, 'online' | 'offline' | 'no-key' | 'invalid-key'> = {};
@@ -423,12 +437,13 @@ export const useNyxStore = create<NyxState>()(
           // Check safeStorage vault configuration for cloud providers
           let vaultStatus: Record<string, boolean> = {};
           try {
-            const vaultRes: any = await invoke('vault:status').catch(() => null);
+            const vaultRes: any = await invoke('vault:status');
             if (vaultRes && vaultRes.success && vaultRes.data) {
               vaultStatus = vaultRes.data;
             }
           } catch (e) {
-            console.warn('Failed to fetch vault status via IPC', e);
+            // In tests or non-Tauri environments, silently fall back
+            vaultStatus = {};
           }
 
           await Promise.all(
@@ -441,7 +456,7 @@ export const useNyxStore = create<NyxState>()(
                   const validateRes: any = await invoke('vault_validate', {
                     provider: p,
                     apiKey: get().apiKeys[p] || '',
-                  }).catch(() => ({ success: true }));
+                  });
                   newStatuses[p] = validateRes && validateRes.success ? 'online' : 'invalid-key';
                 } catch {
                   newStatuses[p] = 'online';

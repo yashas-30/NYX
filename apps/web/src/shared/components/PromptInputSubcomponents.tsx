@@ -8,7 +8,9 @@ export const SectionLabel: React.FC<{ icon: React.ReactNode; label: string; colo
 }) => (
   <div className={`flex items-center gap-1.5 ${color}`}>
     {icon}
-    <span className="text-[8px] font-black uppercase tracking-[0.25em] opacity-80">{label}</span>
+    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+      {label}
+    </span>
   </div>
 );
 
@@ -27,12 +29,14 @@ export const ParamSlider: React.FC<{
   <div className="space-y-1.5">
     <div className="flex items-center justify-between mb-0.5">
       <div className="flex-1 min-w-0">
-        <span className="text-[8px] font-black text-muted-foreground/60 uppercase tracking-wider">
-          {label}
-        </span>
-        <p className="text-[7px] text-muted-foreground/30 mt-0.5 leading-snug">{hint}</p>
+        {label && (
+          <span className="text-[11px] font-semibold text-foreground uppercase tracking-wider">
+            {label}
+          </span>
+        )}
+        <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{hint}</p>
       </div>
-      <span className="text-[10px] font-mono font-bold text-foreground/50 ml-3 shrink-0 tabular-nums">
+      <span className="text-xs font-mono font-semibold text-foreground ml-3 shrink-0 tabular-nums">
         {display(value)}
       </span>
     </div>
@@ -42,6 +46,7 @@ export const ParamSlider: React.FC<{
       max={max}
       step={step}
       value={value}
+      aria-label={label || hint}
       onChange={(e) =>
         onChange(isFloat ? parseFloat(e.target.value) : parseInt(e.target.value, 10))
       }

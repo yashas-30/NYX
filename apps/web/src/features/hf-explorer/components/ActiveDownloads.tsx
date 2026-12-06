@@ -23,9 +23,9 @@ export function ActiveDownloads({ downloads }: ActiveDownloadsProps) {
         initial={{ height: 0, opacity: 0 }}
         animate={{ height: 'auto', opacity: 1 }}
         exit={{ height: 0, opacity: 0 }}
-        className="shrink-0 px-6 py-3 border-b border-white/[0.06] bg-black flex flex-col gap-2 overflow-hidden"
+        className="shrink-0 px-6 py-3 border-b border-border bg-card flex flex-col gap-2 overflow-hidden"
       >
-        <div className="text-[10px] font-bold text-[#71717a] uppercase tracking-widest leading-none">
+        <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest leading-none">
           Active Downloads
         </div>
         <div className="flex flex-col gap-2">

@@ -101,6 +101,12 @@ pub struct ChatMessagePayload {
     pub reasoning: Option<String>,
     /// Diagram, presentation, and code artifacts — serialized as JSON in the DB attachments blob
     pub artifacts: Option<serde_json::Value>,
+    #[serde(rename = "toolCalls", alias = "tool_calls")]
+    pub tool_calls: Option<serde_json::Value>,
+    #[serde(rename = "thinkingTimeMs", alias = "thinking_time_ms")]
+    pub thinking_time_ms: Option<i64>,
+    pub status: Option<String>,
+    pub metadata: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
@@ -147,6 +153,10 @@ pub async fn db_get_all_chat_sessions(
         let videos_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("videos").cloned());
         // Restore persisted artifacts (diagrams, presentations, code)
         let artifacts_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("artifacts").cloned());
+        let tool_calls_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("tool_calls").cloned());
+        let thinking_time_ms_val: Option<i64> = attach_val.as_ref().and_then(|a| a.get("thinking_time_ms").and_then(|t| t.as_i64()));
+        let status_val: Option<String> = attach_val.as_ref().and_then(|a| a.get("status").and_then(|s| s.as_str().map(|s| s.to_string())));
+        let metadata_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("metadata").cloned());
 
         let payload = ChatMessagePayload {
             id: Some(m.id),
@@ -155,12 +165,25 @@ pub async fn db_get_all_chat_sessions(
             timestamp: Some(m.timestamp),
             is_pinned: Some(m.is_pinned == 1),
             metrics: m.token_usage.and_then(|t| serde_json::from_str(&t).ok()),
-            attachments: attach_val.as_ref().and_then(|a| a.get("files").cloned()).or(attach_val),
+            attachments: attach_val
+                .as_ref()
+                .and_then(|a| a.get("files").cloned())
+                .or_else(|| {
+                    if let Some(serde_json::Value::Array(_)) = &attach_val {
+                        attach_val
+                    } else {
+                        None
+                    }
+                }),
             images: images_val,
             videos: videos_val,
             model: Some(m.model),
             reasoning: reasoning_val,
             artifacts: artifacts_val,
+            tool_calls: tool_calls_val,
+            thinking_time_ms: thinking_time_ms_val,
+            status: status_val,
+            metadata: metadata_val,
         };
         msgs_by_convo.entry(m.conversation_id).or_default().push(payload);
     }
@@ -185,6 +208,89 @@ pub async fn db_get_all_chat_sessions(
 
     Ok(sessions)
 }
+
+#[tauri::command]
+pub async fn db_get_shared_conversation(
+    pool: State<'_, SqlitePool>,
+    share_id: String,
+) -> Result<Option<ChatSessionPayload>, String> {
+    let convo = sqlx::query_as::<_, ChatConversation>(
+        "SELECT * FROM chat_conversations WHERE share_id = ? OR id = ? LIMIT 1"
+    )
+    .bind(&share_id)
+    .bind(&share_id)
+    .fetch_optional(&*pool)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if let Some(c) = convo {
+        let msgs = sqlx::query_as::<_, ChatMessage>(
+            "SELECT * FROM chat_messages WHERE conversation_id = ? ORDER BY timestamp ASC"
+        )
+        .bind(&c.id)
+        .fetch_all(&*pool)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let message_payloads: Vec<ChatMessagePayload> = msgs
+            .into_iter()
+            .map(|m| {
+                let attach_val: Option<serde_json::Value> = m.attachments.and_then(|a| serde_json::from_str(&a).ok());
+                let reasoning_val: Option<String> = attach_val.as_ref().and_then(|a| a.get("reasoning").and_then(|r| r.as_str().map(|s| s.to_string())));
+                let images_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("images").cloned());
+                let videos_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("videos").cloned());
+                let artifacts_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("artifacts").cloned());
+                let tool_calls_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("tool_calls").cloned());
+                let thinking_time_ms_val: Option<i64> = attach_val.as_ref().and_then(|a| a.get("thinking_time_ms").and_then(|t| t.as_i64()));
+                let status_val: Option<String> = attach_val.as_ref().and_then(|a| a.get("status").and_then(|s| s.as_str().map(|s| s.to_string())));
+                let metadata_val: Option<serde_json::Value> = attach_val.as_ref().and_then(|a| a.get("metadata").cloned());
+
+                ChatMessagePayload {
+                    id: Some(m.id),
+                    role: m.role,
+                    content: m.content,
+                    timestamp: Some(m.timestamp),
+                    is_pinned: Some(m.is_pinned == 1),
+                    metrics: m.token_usage.and_then(|t| serde_json::from_str(&t).ok()),
+                    attachments: attach_val
+                        .as_ref()
+                        .and_then(|a| a.get("files").cloned())
+                        .or_else(|| {
+                            if let Some(serde_json::Value::Array(_)) = &attach_val {
+                                attach_val
+                            } else {
+                                None
+                            }
+                        }),
+                    images: images_val,
+                    videos: videos_val,
+                    model: Some(m.model),
+                    reasoning: reasoning_val,
+                    artifacts: artifacts_val,
+                    tool_calls: tool_calls_val,
+                    thinking_time_ms: thinking_time_ms_val,
+                    status: status_val,
+                    metadata: metadata_val,
+                }
+            })
+            .collect();
+
+        Ok(Some(ChatSessionPayload {
+            id: c.id,
+            title: c.title,
+            messages: message_payloads,
+            folder_id: c.folder_id,
+            tags: c.tags,
+            share_id: c.share_id,
+            created_at: Some(c.created_at),
+            updated_at: Some(c.updated_at),
+            model: Some(c.model),
+        }))
+    } else {
+        Ok(None)
+    }
+}
+
 
 #[tauri::command]
 pub async fn db_save_chat_session(
@@ -246,6 +352,18 @@ pub async fn db_save_chat_session(
         // Persist artifacts (diagrams, presentations, code) so they survive app restarts
         if let Some(arts) = &msg.artifacts {
             meta_obj.insert("artifacts".to_string(), arts.clone());
+        }
+        if let Some(tc) = &msg.tool_calls {
+            meta_obj.insert("tool_calls".to_string(), tc.clone());
+        }
+        if let Some(tt) = msg.thinking_time_ms {
+            meta_obj.insert("thinking_time_ms".to_string(), serde_json::Value::Number(serde_json::Number::from(tt)));
+        }
+        if let Some(status) = &msg.status {
+            meta_obj.insert("status".to_string(), serde_json::Value::String(status.clone()));
+        }
+        if let Some(meta) = &msg.metadata {
+            meta_obj.insert("metadata".to_string(), meta.clone());
         }
         let attach_str = if !meta_obj.is_empty() {
             Some(serde_json::Value::Object(meta_obj).to_string())
@@ -526,58 +644,154 @@ pub async fn db_prune_memories(
     Ok(result.rows_affected())
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, Clone)]
 pub struct MemorySearchResult {
     pub id: String,
     pub fact: String,
     pub category: String,
     pub created_at: i64,
     pub similarity: f32,
+    pub rrf_score: Option<f32>,
+    pub last_accessed_at: Option<i64>,
+    pub access_count: Option<i64>,
 }
 
 #[tauri::command]
 pub async fn db_search_memories(
     pool: State<'_, SqlitePool>,
     query: Option<String>,
-    _query_embedding: Option<Vec<f32>>,
+    query_embedding: Option<Vec<f32>>,
     top_k: Option<usize>,
 ) -> Result<Vec<MemorySearchResult>, String> {
     let limit = top_k.unwrap_or(5);
     let query_text = query.unwrap_or_default();
     let q_lower = query_text.to_lowercase();
-    let query_sql = if q_lower.is_empty() {
-        "SELECT * FROM long_term_memories ORDER BY created_at DESC LIMIT ?"
+    
+    // Retrieve candidate pool for Reciprocal Rank Fusion (RRF)
+    let candidate_pool_size = (limit * 3).max(15);
+    
+    let lexical_candidates = if q_lower.is_empty() {
+        sqlx::query_as::<_, LongTermMemory>(
+            "SELECT * FROM long_term_memories ORDER BY created_at DESC LIMIT ?"
+        )
+        .bind(candidate_pool_size as i64)
+        .fetch_all(&*pool)
+        .await
+        .map_err(|e| e.to_string())?
     } else {
-        "SELECT * FROM long_term_memories WHERE LOWER(fact) LIKE ? OR LOWER(category) LIKE ? ORDER BY created_at DESC LIMIT ?"
-    };
+        // Build clean FTS5 query token string (stripping punctuation that breaks FTS syntax)
+        let clean_terms: Vec<String> = q_lower
+            .split_whitespace()
+            .map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
+            .filter(|w| !w.is_empty())
+            .map(|w| format!("\"{}\"*", w))
+            .collect();
 
-    let rows = if q_lower.is_empty() {
-        sqlx::query_as::<_, LongTermMemory>(query_sql)
-            .bind(limit as i64)
+        let fts_pattern = clean_terms.join(" ");
+
+        let fts_res = if !fts_pattern.is_empty() {
+            sqlx::query_as::<_, LongTermMemory>(
+                "SELECT m.* FROM long_term_memories m JOIN long_term_memories_fts f ON m.rowid = f.rowid WHERE long_term_memories_fts MATCH ? ORDER BY rank LIMIT ?"
+            )
+            .bind(&fts_pattern)
+            .bind(candidate_pool_size as i64)
             .fetch_all(&*pool)
             .await
-            .map_err(|e| e.to_string())?
-    } else {
-        let pattern = format!("%{}%", q_lower);
-        sqlx::query_as::<_, LongTermMemory>(query_sql)
-            .bind(&pattern)
-            .bind(&pattern)
-            .bind(limit as i64)
-            .fetch_all(&*pool)
-            .await
-            .map_err(|e| e.to_string())?
+        } else {
+            Err(sqlx::Error::RowNotFound)
+        };
+
+        match fts_res {
+            Ok(fts_rows) if !fts_rows.is_empty() => fts_rows,
+            _ => {
+                let pattern = format!("%{}%", q_lower);
+                sqlx::query_as::<_, LongTermMemory>(
+                    "SELECT * FROM long_term_memories WHERE LOWER(fact) LIKE ? OR LOWER(category) LIKE ? ORDER BY created_at DESC LIMIT ?"
+                )
+                .bind(&pattern)
+                .bind(&pattern)
+                .bind(candidate_pool_size as i64)
+                .fetch_all(&*pool)
+                .await
+                .map_err(|e| e.to_string())?
+            }
+        }
     };
 
-    let matched: Vec<MemorySearchResult> = rows
+    // Reciprocal Rank Fusion (RRF) with k=60 standard
+    const RRF_K: f32 = 60.0;
+
+    let decode_embedding = |bytes: &[u8]| -> Vec<f32> {
+        bytes
+            .chunks_exact(4)
+            .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+            .collect()
+    };
+
+    let cosine_sim = |a: &[f32], b: &[f32]| -> f32 {
+        if a.is_empty() || b.is_empty() || a.len() != b.len() {
+            return 0.0;
+        }
+        let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+        let norm_a: f32 = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let norm_b: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if norm_a == 0.0 || norm_b == 0.0 {
+            0.0
+        } else {
+            dot / (norm_a * norm_b)
+        }
+    };
+
+    let mut items_with_scores: Vec<(LongTermMemory, usize, f32)> = Vec::new();
+
+    for (idx, item) in lexical_candidates.into_iter().enumerate() {
+        let lexical_rank = idx + 1;
+        let sem_score = if let Some(ref q_emb) = query_embedding {
+            let item_emb = decode_embedding(&item.embedding);
+            cosine_sim(q_emb, &item_emb)
+        } else {
+            1.0
+        };
+        items_with_scores.push((item, lexical_rank, sem_score));
+    }
+
+    items_with_scores.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mut ranked_items: Vec<(LongTermMemory, f32, f32)> = items_with_scores
         .into_iter()
-        .map(|m| MemorySearchResult {
+        .enumerate()
+        .map(|(sem_idx, (item, lex_rank, sem_score))| {
+            let sem_rank = sem_idx + 1;
+            let rrf = (1.0 / (RRF_K + lex_rank as f32)) + (1.0 / (RRF_K + sem_rank as f32));
+            (item, rrf, sem_score)
+        })
+        .collect();
+
+    ranked_items.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    ranked_items.truncate(limit);
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut matched: Vec<MemorySearchResult> = Vec::with_capacity(ranked_items.len());
+
+    for (m, rrf, sem_score) in ranked_items {
+        let _ = sqlx::query("UPDATE long_term_memories SET last_accessed_at = ?, access_count = access_count + 1 WHERE id = ?")
+            .bind(now)
+            .bind(&m.id)
+            .execute(&*pool)
+            .await;
+
+        matched.push(MemorySearchResult {
             id: m.id,
             fact: m.fact,
             category: m.category,
             created_at: m.created_at,
-            similarity: 1.0,
-        })
-        .collect();
+            similarity: sem_score,
+            rrf_score: Some(rrf),
+            last_accessed_at: Some(now),
+            access_count: Some(m.access_count.unwrap_or(0) + 1),
+        });
+    }
+
     Ok(matched)
 }
 
@@ -745,3 +959,161 @@ pub async fn db_delete_local_model(
 
     Ok(())
 }
+
+#[tauri::command]
+pub async fn db_clear_all_chat_history(
+    pool: State<'_, SqlitePool>,
+) -> Result<(), String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM chat_messages")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM chat_conversations")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM chat_folders")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM db_messages")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM swarm_context_pool")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM db_sessions")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM chat_memory")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM episodic_memories")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sqlx::query("DELETE FROM memory_entities")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn db_clear_all_cache(
+    pool: State<'_, SqlitePool>,
+) -> Result<usize, String> {
+    // 1. Clear in-memory prompt/search/page caches
+    let mem_count = crate::commands::tools::cache::clear_prompt_cache_command().await.unwrap_or(0);
+
+    // 2. Clear provider validation cache
+    crate::llm::providers::common::clear_validation_cache(None);
+
+    // 3. Clear SQLite cache tables
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+
+    let r1 = sqlx::query("DELETE FROM swarm_cache")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let r2 = sqlx::query("DELETE FROM web_search_cache")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let r3 = sqlx::query("DELETE FROM web_page_cache")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let r4 = sqlx::query("DELETE FROM llm_traces")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    let total = mem_count + (r1.rows_affected() + r2.rows_affected() + r3.rows_affected() + r4.rows_affected()) as usize;
+    Ok(total)
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct MemoryEntity {
+    pub id: String,
+    pub entity_name: String,
+    pub entity_type: String,
+    pub description: String,
+    pub confidence: f32,
+    pub last_seen: i64,
+    pub created_at: i64,
+}
+
+#[tauri::command]
+pub async fn db_upsert_entity(
+    pool: State<'_, SqlitePool>,
+    entity_name: String,
+    entity_type: String,
+    description: String,
+    confidence: Option<f32>,
+) -> Result<String, String> {
+    let now = chrono::Utc::now().timestamp_millis();
+    let id = format!("ent_{}", uuid::Uuid::new_v4().simple());
+    let conf = confidence.unwrap_or(1.0);
+
+    sqlx::query(
+        "INSERT INTO memory_entities (id, entity_name, entity_type, description, confidence, last_seen, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(entity_name, entity_type) DO UPDATE SET
+            description = excluded.description,
+            confidence = excluded.confidence,
+            last_seen = excluded.last_seen"
+    )
+    .bind(&id)
+    .bind(&entity_name)
+    .bind(&entity_type)
+    .bind(&description)
+    .bind(conf)
+    .bind(now)
+    .bind(now)
+    .execute(&*pool)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(id)
+}
+
+#[tauri::command]
+pub async fn db_get_entities(
+    pool: State<'_, SqlitePool>,
+    limit: Option<i64>,
+) -> Result<Vec<MemoryEntity>, String> {
+    let l = limit.unwrap_or(50);
+    let rows = sqlx::query_as::<_, MemoryEntity>(
+        "SELECT * FROM memory_entities ORDER BY last_seen DESC LIMIT ?"
+    )
+    .bind(l)
+    .fetch_all(&*pool)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(rows)
+}
+

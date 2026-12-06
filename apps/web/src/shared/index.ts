@@ -30,8 +30,8 @@ export * from './hooks/useChatSessions';
 export * from './hooks/useMessageHistory';
 
 // Store
-export * from './store/useNyxStore';
-export * from './store/apiKeyHelpers';
+export * from '@src/stores/useNyxStore';
+export * from '@src/stores/apiKeyHelpers';
 
 // Utils
 export * from './utils';

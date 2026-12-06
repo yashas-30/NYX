@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { AIService } from '@src/features/ai/services/ai.service';
+import { AIService } from '@src/core/services/ai.service';
 import { Provider } from '@src/infrastructure/types';
+import { useNyxStore } from '@src/stores/useNyxStore';
 
 export type Status = 'online' | 'offline' | 'no-key';
 
@@ -29,30 +30,18 @@ export const useProviderStatus = (
       'openrouter',
       'nvidia-nim',
       'nvidia',
-      'groq',
-      'mistral',
-      'deepseek',
-      'anthropic',
-      'openai',
     ];
     const newStatuses: Record<string, Status> = {};
 
     await Promise.all(
       providers.map(async (p) => {
+        const nyxKeys = useNyxStore.getState().apiKeys || {};
         const key =
           apiKeys[p] ||
-          (p === 'nvidia-nim' ? apiKeys['nvidia'] : p === 'nvidia' ? apiKeys['nvidia-nim'] : '') ||
-          (typeof window !== 'undefined'
-            ? (() => {
-                try {
-                  const raw = localStorage.getItem('nyx_api_keys');
-                  const parsed = raw ? JSON.parse(raw) : {};
-                  return parsed[p] || (p === 'nvidia-nim' ? parsed['nvidia'] : '');
-                } catch {
-                  return '';
-                }
-              })()
-            : '');
+          nyxKeys[p] ||
+          (p === 'nvidia-nim' ? apiKeys['nvidia'] || nyxKeys['nvidia'] : p === 'nvidia' ? apiKeys['nvidia-nim'] || nyxKeys['nvidia-nim'] : '') ||
+          (p === 'gemini' ? apiKeys['google'] || nyxKeys['google'] : '') ||
+          '';
         const res = await AIService.checkStatus(p, key);
         newStatuses[p] = res === 'offline' && key ? 'online' : res;
       })

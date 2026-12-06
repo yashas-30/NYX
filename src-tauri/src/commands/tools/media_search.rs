@@ -2,6 +2,7 @@
 // NYX — Media Search (Bing/DDG Image, DDG Video, YouTube, Image Proxy)
 // ─────────────────────────────────────────────────────────────────────────────
 
+use std::sync::LazyLock;
 use std::time::Duration;
 use base64::Engine;
 use super::cache::HTTP_CLIENT;
@@ -11,6 +12,28 @@ pub struct ExtractedImagePayload {
     pub url: String,
     pub title: String,
     pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnail_url: Option<String>,
+}
+
+pub fn unwrap_wrapped_image_url(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.contains("_next/image") || trimmed.contains("proxy?") || trimmed.contains("image?") {
+        for prefix in &["url=", "src=", "img=", "u="] {
+            if let Some(pos) = trimmed.find(prefix) {
+                let after = &trimmed[pos + prefix.len()..];
+                let end = after.find('&').unwrap_or(after.len());
+                let raw_url = &after[..end];
+                if let Ok(decoded) = urlencoding::decode(raw_url) {
+                    let d = decoded.trim();
+                    if d.starts_with("http://") || d.starts_with("https://") {
+                        return d.to_string();
+                    }
+                }
+            }
+        }
+    }
+    trimmed.to_string()
 }
 
 pub fn is_blocked_stock_image_domain(url: &str) -> bool {
@@ -91,9 +114,12 @@ pub async fn execute_bing_image_search(query: &str, limit: usize) -> Vec<Extract
                     let decoded = json_str.replace("&quot;", "\"").replace("&amp;", "&");
                     if decoded.starts_with('{') {
                         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&decoded) {
-                            if let Some(murl) = v.get("murl").and_then(|u| u.as_str()) {
-                                if murl.starts_with("http") && !seen.contains(murl) && !is_blocked_stock_image_domain(murl) {
-                                    seen.insert(murl.to_string());
+                            let murl_opt = v.get("murl").and_then(|u| u.as_str());
+                            let turl_opt = v.get("turl").and_then(|u| u.as_str());
+                            if let Some(raw_murl) = murl_opt {
+                                let murl = unwrap_wrapped_image_url(raw_murl);
+                                if murl.starts_with("http") && !seen.contains(&murl) && !is_blocked_stock_image_domain(&murl) {
+                                    seen.insert(murl.clone());
                                     let title = v.get("t")
                                         .or_else(|| v.get("desc"))
                                         .and_then(|t| t.as_str())
@@ -104,9 +130,10 @@ pub async fn execute_bing_image_search(query: &str, limit: usize) -> Vec<Extract
                                         .trim()
                                         .to_string();
                                     results.push(ExtractedImagePayload {
-                                        url: murl.to_string(),
+                                        url: murl,
                                         title: if clean_title.is_empty() { clean_q.clone() } else { clean_title },
                                         source: "Web (Bing Images)".to_string(),
+                                        thumbnail_url: turl_opt.map(|t| t.to_string()),
                                     });
                                     if results.len() >= limit {
                                         break;
@@ -186,9 +213,12 @@ pub async fn execute_duckduckgo_image_search(query: &str, limit: usize) -> Vec<E
             if let Some(items) = json.get("results").and_then(|r| r.as_array()) {
                 let mut seen = std::collections::HashSet::new();
                 for item in items {
-                    if let Some(img_url) = item.get("image").and_then(|u| u.as_str()) {
-                        if img_url.starts_with("http") && !seen.contains(img_url) && !is_blocked_stock_image_domain(img_url) {
-                            seen.insert(img_url.to_string());
+                    let img_opt = item.get("image").and_then(|u| u.as_str());
+                    let thumb_opt = item.get("thumbnail").and_then(|u| u.as_str());
+                    if let Some(raw_img_url) = img_opt {
+                        let img_url = unwrap_wrapped_image_url(raw_img_url);
+                        if img_url.starts_with("http") && !seen.contains(&img_url) && !is_blocked_stock_image_domain(&img_url) {
+                            seen.insert(img_url.clone());
                             let title = item.get("title").and_then(|t| t.as_str()).unwrap_or(&clean_q);
                             let clean_title = title
                                 .replace("<b>", "")
@@ -196,9 +226,10 @@ pub async fn execute_duckduckgo_image_search(query: &str, limit: usize) -> Vec<E
                                 .trim()
                                 .to_string();
                             results.push(ExtractedImagePayload {
-                                url: img_url.to_string(),
+                                url: img_url,
                                 title: if clean_title.is_empty() { clean_q.clone() } else { clean_title },
                                 source: "DuckDuckGo Images".to_string(),
+                                thumbnail_url: thumb_opt.map(|t| t.to_string()),
                             });
                             if results.len() >= limit {
                                 break;
@@ -213,6 +244,51 @@ pub async fn execute_duckduckgo_image_search(query: &str, limit: usize) -> Vec<E
     results
 }
 
+pub async fn execute_wikimedia_image_search(query: &str, limit: usize) -> Vec<ExtractedImagePayload> {
+    let mut results = Vec::new();
+    let clean_q = extract_image_search_term(query);
+    if clean_q.is_empty() {
+        return results;
+    }
+
+    let url = format!(
+        "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch={}&gsrlimit={}&prop=imageinfo&iiprop=url|extmetadata&format=json",
+        urlencoding::encode(&clean_q),
+        limit.clamp(2, 10)
+    );
+
+    if let Ok(Ok(resp)) = tokio::time::timeout(
+        Duration::from_millis(4000),
+        HTTP_CLIENT.get(&url)
+            .header("User-Agent", "NYX-Desktop/0.5.0 (https://github.com/yashas-30/NYX)")
+            .send()
+    ).await {
+        if let Ok(json) = resp.json::<serde_json::Value>().await {
+            if let Some(pages) = json.get("query").and_then(|q| q.get("pages")).and_then(|p| p.as_object()) {
+                for (_, page) in pages {
+                    let title = page.get("title").and_then(|t| t.as_str()).unwrap_or("").replace("File:", "").replace(".jpg", "").replace(".png", "").replace('_', " ");
+                    if let Some(info) = page.get("imageinfo").and_then(|i| i.as_array()).and_then(|arr| arr.first()) {
+                        if let Some(img_url) = info.get("url").and_then(|u| u.as_str()) {
+                            if img_url.starts_with("http") && !img_url.ends_with(".svg") && !img_url.ends_with(".tiff") {
+                                results.push(ExtractedImagePayload {
+                                    url: img_url.to_string(),
+                                    title: if title.trim().is_empty() { clean_q.clone() } else { title.trim().to_string() },
+                                    source: "Wikimedia Commons (Verified)".to_string(),
+                                    thumbnail_url: None,
+                                });
+                                if results.len() >= limit {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    results
+}
+
 #[tauri::command]
 pub async fn search_images_command(
     query: String,
@@ -223,13 +299,24 @@ pub async fn search_images_command(
     let mut results: Vec<ExtractedImagePayload> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
 
-    let (ddg_images, bing_images) = tokio::join!(
+    let (ddg_images, bing_images, wiki_images) = tokio::join!(
         execute_duckduckgo_image_search(&cleaned, limit),
-        execute_bing_image_search(&cleaned, limit)
+        execute_bing_image_search(&cleaned, limit),
+        execute_wikimedia_image_search(&cleaned, limit)
     );
 
-    let max_len = ddg_images.len().max(bing_images.len());
+    let max_len = ddg_images.len().max(bing_images.len()).max(wiki_images.len());
     for i in 0..max_len {
+        if i < bing_images.len() {
+            let item = &bing_images[i];
+            if !seen.contains(&item.url) {
+                seen.insert(item.url.clone());
+                results.push(item.clone());
+                if results.len() >= limit {
+                    break;
+                }
+            }
+        }
         if i < ddg_images.len() {
             let item = &ddg_images[i];
             if !seen.contains(&item.url) {
@@ -240,8 +327,8 @@ pub async fn search_images_command(
                 }
             }
         }
-        if i < bing_images.len() {
-            let item = &bing_images[i];
+        if i < wiki_images.len() {
+            let item = &wiki_images[i];
             if !seen.contains(&item.url) {
                 seen.insert(item.url.clone());
                 results.push(item.clone());
@@ -555,13 +642,88 @@ pub async fn execute_duckduckgo_video_search(query: &str, limit: usize) -> Vec<E
     results
 }
 
+pub async fn execute_youtube_search_fallback(query: &str, limit: usize) -> Vec<ExtractedVideoPayload> {
+    let mut results = Vec::new();
+    let clean_q = extract_image_search_term(query);
+    if clean_q.is_empty() {
+        return results;
+    }
+
+    let url = format!(
+        "https://www.youtube.com/results?search_query={}",
+        urlencoding::encode(&clean_q)
+    );
+
+    if let Ok(Ok(resp)) = tokio::time::timeout(
+        Duration::from_millis(4500),
+        HTTP_CLIENT.get(&url)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .send()
+    ).await {
+        if resp.status().is_success() {
+            if let Ok(html) = resp.text().await {
+                static VID_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#""videoId":"([a-zA-Z0-9_-]{11})""#).unwrap());
+                static TITLE_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#""title":\{"runs":\[\{"text":"(.*?)"\}\]"#).unwrap());
+
+                let mut seen_ids = std::collections::HashSet::new();
+                let vid_ids: Vec<String> = VID_RE.captures_iter(&html)
+                    .filter_map(|c| c.get(1).map(|m| m.as_str().to_string()))
+                    .filter(|id| seen_ids.insert(id.clone()))
+                    .take(limit * 2)
+                    .collect();
+
+                let titles: Vec<String> = TITLE_RE.captures_iter(&html)
+                    .filter_map(|c| c.get(1).map(|m| m.as_str().replace(r#"\""#, "\"").to_string()))
+                    .collect();
+
+                for (i, vid_id) in vid_ids.into_iter().enumerate() {
+                    let title = titles.get(i).cloned().unwrap_or_else(|| clean_q.clone());
+                    let thumbnail = format!("https://img.youtube.com/vi/{}/hqdefault.jpg", vid_id);
+                    let canonical_url = format!("https://www.youtube.com/watch?v={}", vid_id);
+
+                    results.push(ExtractedVideoPayload {
+                        url: canonical_url,
+                        title,
+                        uploader: "YouTube".to_string(),
+                        duration: "Video".to_string(),
+                        thumbnail_url: thumbnail,
+                        video_id: vid_id,
+                        source: "YouTube (Direct Search)".to_string(),
+                    });
+
+                    if results.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    results
+}
+
 #[tauri::command]
 pub async fn search_videos_command(
     query: String,
     limit: Option<usize>,
 ) -> Result<String, String> {
     let limit = limit.unwrap_or(4);
-    let videos = execute_duckduckgo_video_search(&query, limit).await;
+    let mut videos = execute_duckduckgo_video_search(&query, limit).await;
+    
+    if videos.len() < limit {
+        let fallback = execute_youtube_search_fallback(&query, limit - videos.len()).await;
+        let mut seen_urls: std::collections::HashSet<String> = videos.iter().map(|v| v.url.clone()).collect();
+        for f in fallback {
+            if seen_urls.insert(f.url.clone()) {
+                videos.push(f);
+            }
+            if videos.len() >= limit {
+                break;
+            }
+        }
+    }
+
     serde_json::to_string(&videos).map_err(|e| e.to_string())
 }
 
@@ -571,107 +733,124 @@ pub struct FetchedImagePayload {
     pub mime_type: String,
 }
 
+async fn fetch_image_bytes_internal(url: &str) -> Result<(Vec<u8>, String), String> {
+    let unwrapped = unwrap_wrapped_image_url(url);
+    let target_url = if unwrapped.starts_with("//") {
+        format!("https:{}", unwrapped)
+    } else {
+        unwrapped
+    };
+
+    if !target_url.starts_with("http") {
+        return Err("Invalid URL scheme: must start with http or https".to_string());
+    }
+
+    let is_pollinations = target_url.contains("pollinations.ai");
+    let timeout_secs = if is_pollinations { 60 } else { 20 };
+
+    let host_referer = reqwest::Url::parse(&target_url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| format!("https://{}/", h)));
+
+    let build_req = |referer: Option<&str>| {
+        let mut req = HTTP_CLIENT
+            .get(&target_url)
+            .header("Accept", "image/avif,image/webp,image/apng,image/png,image/jpeg,image/*,*/*;q=0.8")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .header("Sec-Fetch-Dest", "image")
+            .header("Sec-Fetch-Mode", "no-cors")
+            .header("Sec-Fetch-Site", "cross-site");
+
+        if !is_pollinations {
+            if let Some(ref_val) = referer {
+                req = req.header("Referer", ref_val);
+            }
+        }
+        req
+    };
+
+    let parse_image_response = |raw_ct: &str, bytes: &[u8]| -> Option<String> {
+        if bytes.is_empty() || bytes.len() > 30_000_000 {
+            return None;
+        }
+        // Reject HTML error pages or JSON error bodies
+        if raw_ct.contains("text/html")
+            || raw_ct.contains("application/json")
+            || bytes.starts_with(b"<!DOCTYPE")
+            || bytes.starts_with(b"<!doctype")
+            || bytes.starts_with(b"<html")
+            || bytes.starts_with(b"{\"")
+        {
+            return None;
+        }
+
+        if raw_ct.contains("png") || bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            Some("image/png".to_string())
+        } else if raw_ct.contains("webp") || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP") {
+            Some("image/webp".to_string())
+        } else if raw_ct.contains("gif") || bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+            Some("image/gif".to_string())
+        } else if raw_ct.contains("svg") || bytes.starts_with(b"<?xml") || bytes.starts_with(b"<svg") {
+            Some("image/svg+xml".to_string())
+        } else if raw_ct.contains("avif") || (bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && (&bytes[8..12] == b"avif" || &bytes[8..12] == b"avis")) {
+            Some("image/avif".to_string())
+        } else if raw_ct.contains("jpeg") || raw_ct.contains("jpg") || bytes.starts_with(b"\xFF\xD8\xFF") {
+            Some("image/jpeg".to_string())
+        } else if bytes.starts_with(b"BM") {
+            Some("image/bmp".to_string())
+        } else if raw_ct.starts_with("image/") {
+            Some(raw_ct.split(';').next().unwrap_or("image/jpeg").trim().to_string())
+        } else {
+            None
+        }
+    };
+
+    // 1. Primary attempt with host referer
+    let primary_req = build_req(host_referer.as_deref());
+    let mut resp_opt = match tokio::time::timeout(Duration::from_secs(timeout_secs), primary_req.send()).await {
+        Ok(Ok(r)) if r.status().is_success() => Some(r),
+        _ => None,
+    };
+
+    // 2. Secondary attempt without referer or with Google referer if blocked
+    if resp_opt.is_none() && !is_pollinations {
+        let alt_req = build_req(None);
+        if let Ok(Ok(r)) = tokio::time::timeout(Duration::from_secs(10), alt_req.send()).await {
+            if r.status().is_success() {
+                resp_opt = Some(r);
+            }
+        }
+    }
+
+    if let Some(resp) = resp_opt {
+        let raw_ct = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_lowercase();
+        if let Ok(bytes) = resp.bytes().await {
+            if let Some(mime) = parse_image_response(&raw_ct, &bytes) {
+                return Ok((bytes.to_vec(), mime));
+            }
+        }
+    }
+
+    Err(format!("Unable to fetch valid image bytes from {}", target_url))
+}
+
 #[tauri::command]
 pub async fn fetch_image_base64(url: String) -> Result<FetchedImagePayload, String> {
-    if !url.starts_with("http") {
-        return Err("Invalid URL: must start with http".to_string());
-    }
-
-    let resp = HTTP_CLIENT
-        .get(&url)
-        .timeout(Duration::from_secs(8))
-        .send()
-        .await
-        .map_err(|e| format!("Fetch failed: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("HTTP error: {}", resp.status()));
-    }
-
-    let mime_type = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("image/jpeg")
-        .split(';')
-        .next()
-        .unwrap_or("image/jpeg")
-        .trim()
-        .to_string();
-
-    if !mime_type.starts_with("image/") {
-        return Err(format!("Not an image (content-type: {})", mime_type));
-    }
-
-    let bytes = resp.bytes().await.map_err(|e| format!("Body read failed: {}", e))?;
+    let (bytes, mime_type) = fetch_image_bytes_internal(&url).await?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-
     Ok(FetchedImagePayload { base64: encoded, mime_type })
 }
 
 #[tauri::command]
 pub async fn fetch_image_data_url_command(url: String) -> Result<String, String> {
-    let target_url = if url.starts_with("//") {
-        format!("https:{}", url)
-    } else {
-        url
-    };
-
-    if !target_url.starts_with("http") {
-        return Err("Invalid URL scheme".to_string());
-    }
-
-    let is_pollinations = target_url.contains("pollinations.ai");
-    let timeout_secs = if is_pollinations { 60 } else { 25 };
-
-    let mut req = HTTP_CLIENT
-        .get(&target_url)
-        .header("Accept", "image/avif,image/webp,image/apng,image/png,image/jpeg,image/*,*/*;q=0.8")
-        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-
-    if !is_pollinations {
-        req = req
-            .header("Referer", "https://en.wikipedia.org/")
-            .header("Origin", "https://en.wikipedia.org");
-    }
-
-    let resp = tokio::time::timeout(
-        Duration::from_secs(timeout_secs),
-        req.send(),
-    )
-    .await
-    .map_err(|_| format!("Timeout after {}s fetching image", timeout_secs))?
-    .map_err(|e| e.to_string())?;
-
-    if !resp.status().is_success() {
-        return Err(format!("HTTP error {}", resp.status()));
-    }
-
-    let raw_ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("image/jpeg");
-
-    let content_type = if raw_ct.contains("png") {
-        "image/png"
-    } else if raw_ct.contains("webp") {
-        "image/webp"
-    } else if raw_ct.contains("gif") {
-        "image/gif"
-    } else if raw_ct.contains("svg") {
-        "image/svg+xml"
-    } else {
-        "image/jpeg"
-    };
-
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.is_empty() || bytes.len() > 25_000_000 {
-        return Err("Invalid image bytes size".to_string());
-    }
-
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok(format!("data:{};base64,{}", content_type, b64))
+    let (bytes, mime_type) = fetch_image_bytes_internal(&url).await?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(format!("data:{};base64,{}", mime_type, encoded))
 }
 
 #[allow(dead_code)]

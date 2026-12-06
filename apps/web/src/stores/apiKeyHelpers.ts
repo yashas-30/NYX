@@ -111,8 +111,6 @@ const MAX_AUDIT_ENTRIES = 1000;
 const KEY_PREFIXES: Record<string, RegExp> = {
   gemini: /^AIza[0-9A-Za-z_-]{35}/,
   openrouter: /^sk-or-v1-[0-9a-fA-F]{64}|^sk-or-/,
-  groq: /^gsk_[0-9A-Za-z]{48,64}|^gsk_/,
-  mistral: /^[0-9A-Za-z]{32}$/,
   nvidia: /^nvapi-[0-9A-Za-z_-]{40,80}|^nvapi-/,
   tavily: /^tvly-[0-9A-Za-z_-]{20,60}|^tvly-/,
 };

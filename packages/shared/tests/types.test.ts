@@ -103,23 +103,12 @@ describe('Shared Zod Schemas', () => {
       expect(result.success).toBe(true);
     });
 
-    it('validates groq model options', () => {
+    it('validates openrouter model options', () => {
       const valid = {
-        id: 'openai/gpt-oss-120b',
-        name: 'GPT OSS 120B (Groq LPU)',
-        provider: 'groq',
-        description: 'Groq LPU accelerated model',
-      };
-      const result = ModelOptionSchema.safeParse(valid);
-      expect(result.success).toBe(true);
-    });
-
-    it('validates mistral model options', () => {
-      const valid = {
-        id: 'mistral-large-latest',
-        name: 'Mistral Large 3',
-        provider: 'mistral',
-        description: 'Mistral AI flagship model',
+        id: 'google/gemma-4-31b-it:free',
+        name: 'Gemma 4 31B (Free)',
+        provider: 'openrouter',
+        description: 'OpenRouter free model',
       };
       const result = ModelOptionSchema.safeParse(valid);
       expect(result.success).toBe(true);

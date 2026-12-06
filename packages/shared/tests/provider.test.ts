@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { detectProvider, getModelCapabilities, getProviderForModel } from '../src/provider';
 import { GEMINI_MODELS } from '../src/models/gemini';
 import { NVIDIA_MODELS } from '../src/models/nvidia';
-import { GROQ_MODELS } from '../src/models/groq';
-import { MISTRAL_MODELS } from '../src/models/mistral';
 import { OPENROUTER_MODELS } from '../src/models/openrouter';
 
 describe('Catalog-Driven Provider Resolution & Disambiguation', () => {
@@ -54,7 +52,7 @@ describe('Catalog-Driven Provider Resolution & Disambiguation', () => {
     it('resolves all NVIDIA NIM models by un-namespaced alias/basename', () => {
       const aliases = [
         'kimi-k3',
-        'deepseek-v4-pro-0813',
+        'deepseek-v4-flash-0731',
         'nemotron-3.5-lightning-30b-a3b',
         'muse-glimmer-30b',
         'laguna-xs-2.1',
@@ -75,38 +73,12 @@ describe('Catalog-Driven Provider Resolution & Disambiguation', () => {
       expect(detectProvider('nvidia/nemotron-3-super-120b-a12b')).toBe('nvidia-nim');
       expect(detectProvider('nvidia/nemotron-3-super-120b-a12b:free')).toBe('openrouter');
     });
-
-    it('isolates NVIDIA NIM GPT OSS 20B from Groq GPT OSS 120B', () => {
-      expect(detectProvider('openai/gpt-oss-20b')).toBe('nvidia-nim');
-      expect(detectProvider('openai/gpt-oss-120b')).toBe('groq');
-    });
-
-    it('disambiguates shared model IDs using providerHint', () => {
-      expect(detectProvider('openai/gpt-oss-20b', 'nvidia-nim')).toBe('nvidia-nim');
-      expect(detectProvider('openai/gpt-oss-20b', 'groq')).toBe('groq');
-    });
   });
 
   describe('Other Providers Preservation & Cross-Provider Integrity', () => {
     it('resolves all Gemini models directly from gemini catalog', () => {
       for (const model of GEMINI_MODELS) {
         expect(detectProvider(model.id)).toBe('gemini');
-      }
-    });
-
-    it('resolves Groq models with providerHint or unique IDs', () => {
-      for (const model of GROQ_MODELS) {
-        expect(detectProvider(model.id, 'groq')).toBe('groq');
-      }
-      expect(detectProvider('openai/gpt-oss-120b')).toBe('groq');
-      expect(detectProvider('groq/compound')).toBe('groq');
-      expect(detectProvider('groq/compound-mini')).toBe('groq');
-      expect(detectProvider('qwen/qwen3.6-27b')).toBe('groq');
-    });
-
-    it('resolves all Mistral models directly from mistral catalog', () => {
-      for (const model of MISTRAL_MODELS) {
-        expect(detectProvider(model.id)).toBe('mistral');
       }
     });
 
@@ -122,6 +94,25 @@ describe('Catalog-Driven Provider Resolution & Disambiguation', () => {
       expect(detectProvider('ollama/llama3')).toBe('nyx-native');
       expect(detectProvider('vllm/model')).toBe('nyx-native');
       expect(detectProvider('local/my-model')).toBe('nyx-native');
+    });
+
+    it('normalizes providerHint alias "nvidia" to "nvidia-nim"', () => {
+      expect(detectProvider('google/gemma-4-31b-it', 'nvidia')).toBe('nvidia-nim');
+      expect(detectProvider('gemma-4-31b-it', 'nvidia')).toBe('nvidia-nim');
+      expect(detectProvider('nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia')).toBe('nvidia-nim');
+    });
+
+    it('isolates OpenRouter models from NVIDIA NIM even with nvidia/ prefix', () => {
+      expect(detectProvider('nvidia/nemotron-3.5-lightning:free')).toBe('openrouter');
+      expect(detectProvider('nvidia/nemotron-3.5-content-safety:free')).toBe('openrouter');
+      expect(detectProvider('nvidia/nemotron-3-ultra-550b-a55b:free')).toBe('openrouter');
+      expect(detectProvider('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free')).toBe('openrouter');
+    });
+
+    it('respects explicit providerHint over substring heuristics for uncatalogued models', () => {
+      expect(detectProvider('custom/nvidia-custom-model', 'openrouter')).toBe('openrouter');
+      expect(detectProvider('custom/gemini-custom-model', 'nvidia-nim')).toBe('nvidia-nim');
+      expect(detectProvider('custom/openrouter-model', 'gemini')).toBe('gemini');
     });
   });
 });

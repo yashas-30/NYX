@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   ChevronDown,
 } from 'lucide-react';
+import { toast } from '@src/shared/components/ui/sonner';
 import { ChatSession } from '@src/shared/hooks/useChatSessions';
 import { ChatMessage } from '@src/infrastructure/types';
 
@@ -148,7 +149,7 @@ export const BranchingTreePanel: React.FC<BranchingTreePanelProps> = ({
       .map((item) => ({ ...item.message }));
 
     if (selectedMessages.length === 0) {
-      alert('Please select at least one message to merge.');
+      toast.warning('Please select at least one message to merge.');
       return;
     }
 
@@ -342,7 +343,8 @@ export const BranchingTreePanel: React.FC<BranchingTreePanelProps> = ({
                   <select
                     value={compareSid}
                     onChange={(e) => setCompareSid(e.target.value)}
-                    className="text-xs font-semibold text-accent bg-transparent outline-none cursor-pointer border-none p-0"
+                    aria-label="Select branch to compare"
+                    className="text-xs font-semibold text-foreground bg-transparent outline-none cursor-pointer border-none p-0"
                   >
                     {familySessions
                       .filter((s) => s.id !== activeSid)

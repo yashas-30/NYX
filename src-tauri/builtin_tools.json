@@ -1,0 +1,53 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "web_search",
+      "description": "Search the web for real-time information, authoritative sources, documentation, and research data.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "The search query" },
+          "num_results": {
+            "type": "number",
+            "description": "Number of results to return (default: 5)"
+          }
+        },
+        "required": ["query"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "diagram_design",
+      "description": "Render a technical diagram, flowchart, sequence map, or system architecture adhering to diagram-design editorial standards. YOU (the model) must author and supply the complete, production-grade SVG markup in 'svg' (or valid Mermaid in 'mermaid').",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "Title of the diagram." },
+          "svg": { "type": "string", "description": "The complete, well-formed SVG markup authored by the model following diagram-design standards (4px grid, Instrument Serif title, Geist labels, Geist Mono sublabels, orthogonal r=8 elbow connectors with masked labels, and legend strip)." },
+          "mermaid": { "type": "string", "description": "Optional valid Mermaid flowchart/graph markup authored by the model to compile into an editorial SVG." },
+          "prompt": { "type": "string", "description": "The concept, requirements, or specification being visualized." }
+        },
+        "required": ["title"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "create_presentation",
+      "description": "Synthesize an executive-grade Slidev presentation deck using Slidev grammar (delimiters '---', YAML frontmatter, layout directives: cover, two-cols, fact, quote, section, end, slot syntax '::right::', and presenter notes '<!-- note: ... -->').",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "Title of the presentation." },
+          "topic": { "type": "string", "description": "The subject or theme of the presentation." },
+          "slides_content": { "type": "string", "description": "The slide outlines, narrative data, bullet points, or raw Slidev markdown to compile." }
+        },
+        "required": ["title"]
+      }
+    }
+  }
+]

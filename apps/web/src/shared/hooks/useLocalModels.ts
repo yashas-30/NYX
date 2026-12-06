@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
-import { useModelStore } from '@core/stores/useModelStore';
+import { useModelStore } from '@src/stores/useModelStore';
 
 export interface LocalModel {
   id: string;
@@ -39,6 +39,23 @@ export function isModelLoaded(modelId?: string | null, loadedModel?: string | nu
   const s1 = stripExt(b1);
   const s2 = stripExt(b2);
   if (s1 === s2) return true;
+
+  // Strip quantization tags (e.g. -q4_k_m, -q8_0, -q5_k, _q4_0, .q4_k_m, etc.)
+  const stripQuant = (s: string) =>
+    s.replace(
+      /[._-](?:q[0-9]_[a-z0-9_]+|q[0-9]+_[a-z0-9_]+|q[0-9]+[a-z0-9_]*|f16|f32|bf16|iq[0-9]_[a-z0-9_]+|imatrix|imat)$/i,
+      ''
+    );
+  const q1 = stripQuant(s1);
+  const q2 = stripQuant(s2);
+  if (q1 === q2) return true;
+  if (
+    q1.length >= 4 &&
+    q2.length >= 4 &&
+    (q1.startsWith(q2) || q2.startsWith(q1) || q1.includes(q2) || q2.includes(q1))
+  ) {
+    return true;
+  }
 
   return false;
 }
@@ -246,11 +263,17 @@ export function isCompanionSupportFile(name?: string | null): boolean {
   return false;
 }
 
+const isTauriEnv = () =>
+  typeof window !== 'undefined' && ('__TAURI__' in window || '__TAURI_INTERNALS__' in window);
+
 /** List all installed local GGUF models. Polls every 5 s while enabled. */
 export function useLocalModels(enabled: boolean = true) {
   return useQuery({
     queryKey: ['localModels'],
     queryFn: async () => {
+      if (!isTauriEnv()) {
+        return { models: [] };
+      }
       try {
         const models: any[] = await invoke('list_local_models');
         const formattedModels = models
@@ -316,8 +339,8 @@ export function useLocalModels(enabled: boolean = true) {
         return { models: [] };
       }
     },
-    // Refetch every 3s so downloaded models appear immediately in the library
-    refetchInterval: enabled ? 3_000 : false,
+    // Refetch every 3s in Tauri desktop so downloaded models appear immediately
+    refetchInterval: enabled && isTauriEnv() ? 3_000 : false,
     staleTime: 0,
     gcTime: 300_000,
     enabled,
@@ -333,6 +356,9 @@ export function useLocalServerStatus() {
   return useQuery<LocalServerStatus>({
     queryKey: ['localServerStatus'],
     queryFn: async () => {
+      if (!isTauriEnv()) {
+        return { running: false, model_id: null, port: null };
+      }
       try {
         const status = await invoke<LocalServerStatus>('check_local_server_status');
         const activeModel = status?.model_id || (status as any)?.active_model_id;
@@ -347,8 +373,8 @@ export function useLocalServerStatus() {
         return { running: false, model_id: null, port: null };
       }
     },
-    refetchInterval: 3_000,
-    // Always poll — the panel needs to know server state even when not open
+    refetchInterval: isTauriEnv() ? 3_000 : false,
+    // Always poll in Tauri desktop
     enabled: true,
   });
 }

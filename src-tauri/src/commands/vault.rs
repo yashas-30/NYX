@@ -28,8 +28,6 @@ pub const KNOWN_PROVIDERS: &[&str] = &[
     "openrouter",
     "nvidia-nim",
     "nvidia",
-    "groq",
-    "mistral",
     "huggingface",
 ];
 
@@ -42,8 +40,6 @@ pub fn sync_provider_env_var(provider: &str, key: Option<&str>) {
                 std::env::set_var("GOOGLE_API_KEY", k);
             }
             "openrouter" => std::env::set_var("OPENROUTER_API_KEY", k),
-            "groq" => std::env::set_var("GROQ_API_KEY", k),
-            "mistral" => std::env::set_var("MISTRAL_API_KEY", k),
             "huggingface" => std::env::set_var("HF_TOKEN", k),
             "nvidia-nim" | "nvidia" => {
                 std::env::set_var("NVIDIA_API_KEY", k);
@@ -57,8 +53,6 @@ pub fn sync_provider_env_var(provider: &str, key: Option<&str>) {
                 std::env::remove_var("GOOGLE_API_KEY");
             }
             "openrouter" => std::env::remove_var("OPENROUTER_API_KEY"),
-            "groq" => std::env::remove_var("GROQ_API_KEY"),
-            "mistral" => std::env::remove_var("MISTRAL_API_KEY"),
             "huggingface" => std::env::remove_var("HF_TOKEN"),
             "nvidia-nim" | "nvidia" => {
                 std::env::remove_var("NVIDIA_API_KEY");
@@ -312,8 +306,6 @@ pub async fn vault_validate(provider: String, api_key: String) -> VaultResult<bo
     }
     let valid = match provider.as_str() {
         "gemini" => key_trimmed.len() > 10,
-        "groq" => key_trimmed.starts_with("gsk_") || key_trimmed.len() > 10,
-        "mistral" => key_trimmed.len() > 10,
         "openrouter" => key_trimmed.starts_with("sk-or-") || key_trimmed.len() > 10,
         "nvidia-nim" | "nvidia" => key_trimmed.starts_with("nvapi-") || key_trimmed.len() > 10,
         "huggingface" => key_trimmed.starts_with("hf_") || key_trimmed.len() > 10,

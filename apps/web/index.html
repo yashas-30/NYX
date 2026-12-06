@@ -3,7 +3,8 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="text-scale" content="scale" />
   <!-- 🔒 Content Security Policy (enforced by tauri.conf.json in production) -->
 
   
@@ -15,7 +16,7 @@
   <meta name="robots" content="index, follow" />
   <meta name="language" content="English" />
   <meta name="author" content="NYX Dev Team" />
-  <meta name="theme-color" content="#121212" />
+  <meta name="theme-color" content="#18181b" />
   <link rel="canonical" href="https://yashas-30.github.io/NYX/" />
 
   <!-- 🌐 Open Graph / Facebook -->
@@ -39,6 +40,7 @@
   <!-- 🚀 Pre-connect to Google Fonts and primary AI APIs -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin>
   
   <link rel="dns-prefetch" href="https://generativelanguage.googleapis.com">
@@ -68,8 +70,23 @@
   </script>
 </head>
 
-<body style="background-color: #121212; color: #e4e4e7; margin: 0; padding: 0; overflow: hidden;">
-  <div id="root"></div>
+<body style="background-color: #18181b; color: #f4f4f5; margin: 0; padding: 0; overflow: hidden;">
+  <div id="root">
+    <div id="nyx-preloader" style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background-color:#18181b;color:#f4f4f5;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Geist Sans',sans-serif;z-index:99999;user-select:none;">
+      <div style="position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">
+        <div style="position:absolute;inset:0;border-radius:50%;border:1px solid rgba(255,255,255,0.1);"></div>
+        <div style="position:absolute;inset:0;border-radius:50%;border:2px solid transparent;border-top-color:#f4f4f5;animation:nyx-preloader-spin 0.85s linear infinite;will-change:transform;"></div>
+        <div style="width:7px;height:7px;border-radius:50%;background-color:#f4f4f5;opacity:0.9;"></div>
+      </div>
+      <div style="margin-top:14px;font-size:10px;font-family:'Geist Mono',monospace;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;font-weight:500;">NYX</div>
+      <style>
+        @keyframes nyx-preloader-spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+      </style>
+    </div>
+  </div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 

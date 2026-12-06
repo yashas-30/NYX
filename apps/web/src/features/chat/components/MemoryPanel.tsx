@@ -18,14 +18,22 @@ interface MemoryPanelProps {
   onClose: () => void;
 }
 
+const isTauriEnv = () =>
+  typeof window !== 'undefined' && ('__TAURI__' in window || '__TAURI_INTERNALS__' in window);
+
 export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [newFact, setNewFact] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [showDates, setShowDates] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const fetchMemories = useCallback(async () => {
+    if (!isTauriEnv()) {
+      setMemories([]);
+      return;
+    }
     setIsLoading(true);
     try {
       const data = await invoke<Memory[]>('db_get_memories');
@@ -40,6 +48,15 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
   useEffect(() => {
     if (isOpen) fetchMemories();
   }, [isOpen, fetchMemories]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const deleteMemory = async (id: string) => {
     try {
@@ -73,10 +90,10 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
   };
 
   const clearAll = async () => {
-    if (!confirm('Clear all memories? This cannot be undone.')) return;
     try {
       await invoke('db_clear_memories');
       setMemories([]);
+      setConfirmClearAll(false);
       toast.success('All memories cleared');
     } catch {
       toast.error('Failed to clear memories');
@@ -86,42 +103,50 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
   return (
     <AnimatePresence>
       {isOpen && (
-        <motion.div
+        <motion.aside
           initial={{ opacity: 0, x: 20 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 20 }}
           transition={{ duration: 0.2 }}
-          className="absolute right-0 top-0 h-full w-[360px] bg-background border-l border-border z-50 flex flex-col shadow-2xl"
+          aria-label="NYX Memory Panel"
+          className="fixed md:relative right-0 inset-y-0 md:inset-auto h-full w-full sm:w-[340px] shrink-0 bg-card border-l border-border z-40 flex flex-col shadow-2xl md:shadow-none"
         >
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-border">
             <div className="flex items-center gap-2">
-              <Brain className="w-4 h-4 text-violet-400" />
+              <Brain className="w-4 h-4 text-foreground" />
               <span className="text-sm font-medium text-foreground">NYX Memory</span>
               {memories.length > 0 && (
-                <span className="text-[10px] bg-muted/50 text-muted-foreground/80 px-1.5 py-0.5 rounded-full">
+                <span className="text-[11px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
                   {memories.length}
                 </span>
               )}
             </div>
             <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={() => setShowDates(!showDates)}
-                className="p-1.5 text-muted-foreground hover:text-foreground/70 rounded transition-colors"
+                aria-label={showDates ? 'Hide memory dates' : 'Show memory dates'}
+                className="p-1.5 text-muted-foreground hover:text-foreground rounded transition-colors cursor-pointer"
                 title={showDates ? 'Hide dates' : 'Show dates'}
               >
                 {showDates ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </button>
               <button
+                type="button"
                 onClick={fetchMemories}
-                className="p-1.5 text-muted-foreground hover:text-foreground/70 rounded transition-colors"
+                aria-label="Refresh memories"
+                className="p-1.5 text-muted-foreground hover:text-foreground rounded transition-colors cursor-pointer"
                 title="Refresh"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               </button>
               <button
+                type="button"
                 onClick={onClose}
-                className="p-1.5 text-muted-foreground hover:text-red-400 rounded transition-colors"
+                aria-label="Close memory panel"
+                title="Close memory panel"
+                className="p-1.5 text-muted-foreground hover:text-destructive rounded transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -162,9 +187,11 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
                     </div>
                     <button
                       onClick={() => deleteMemory(mem.id)}
-                      className="p-1 text-transparent group-hover:text-red-400/60 hover:!text-red-400 rounded transition-colors shrink-0"
+                      aria-label="Delete memory"
+                      title="Delete memory"
+                      className="p-1 text-muted-foreground/60 opacity-60 group-hover:opacity-100 hover:text-destructive rounded transition-colors shrink-0 cursor-pointer"
                     >
-                      <X className="w-3 h-3" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </motion.div>
                 ))}
@@ -199,18 +226,37 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
                 >
                   <Plus className="w-3 h-3" /> Add memory
                 </button>
-                {memories.length > 0 && (
-                  <button
-                    onClick={clearAll}
-                    className="px-3 py-1.5 text-xs text-red-400/50 hover:text-red-400 border border-border hover:border-red-500/20 rounded transition-colors"
-                  >
-                    Clear all
-                  </button>
-                )}
+                {memories.length > 0 &&
+                  (confirmClearAll ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={clearAll}
+                        className="px-2.5 py-1.5 text-xs font-medium bg-destructive text-destructive-foreground rounded-md hover:opacity-90 transition-opacity cursor-pointer"
+                      >
+                        Confirm Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearAll(false)}
+                        className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground border border-border rounded-md transition-colors cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearAll(true)}
+                      className="px-3 py-1.5 text-xs text-destructive/80 hover:text-destructive border border-border hover:border-destructive/30 rounded-md transition-colors cursor-pointer"
+                    >
+                      Clear all
+                    </button>
+                  ))}
               </div>
             )}
           </div>
-        </motion.div>
+        </motion.aside>
       )}
     </AnimatePresence>
   );

@@ -382,54 +382,56 @@ pub fn ensure_and_apply_environment_paths() {
 
     #[cfg(windows)]
     {
-        if let Some(uv_path) = find_executable("uv") {
-            let _ = std::process::Command::new(uv_path)
-                .arg("tool")
-                .arg("update-shell")
-                .output();
-        }
+        std::thread::spawn(|| {
+            if let Some(uv_path) = find_executable("uv") {
+                let _ = std::process::Command::new(uv_path)
+                    .arg("tool")
+                    .arg("update-shell")
+                    .output();
+            }
 
-        if let Some(home) = dirs::home_dir() {
-            let local_bin = home.join(".local").join("bin").to_string_lossy().to_string();
-            let npm_bin = home.join("AppData").join("Roaming").join("npm").to_string_lossy().to_string();
-            let winget_links = home.join("AppData").join("Local").join("Microsoft").join("WinGet").join("Links").to_string_lossy().to_string();
+            if let Some(home) = dirs::home_dir() {
+                let local_bin = home.join(".local").join("bin").to_string_lossy().to_string();
+                let npm_bin = home.join("AppData").join("Roaming").join("npm").to_string_lossy().to_string();
+                let winget_links = home.join("AppData").join("Local").join("Microsoft").join("WinGet").join("Links").to_string_lossy().to_string();
 
-            let ps_script = format!(
-                r#"
-                $pathsToAdd = @('{local_bin}', '{npm_bin}', '{winget_links}')
-                $current = [Environment]::GetEnvironmentVariable('Path', 'User')
-                if ($null -eq $current) {{ $current = '' }}
-                $parts = $current -split ';' | Where-Object {{ $_.Trim() -ne '' }}
-                $changed = $false
-                foreach ($p in $pathsToAdd) {{
-                    if (Test-Path $p) {{
-                        $exists = $false
-                        foreach ($part in $parts) {{
-                            if ($part.Trim().TrimEnd('\') -ieq $p.Trim().TrimEnd('\')) {{
-                                $exists = $true
-                                break
+                let ps_script = format!(
+                    r#"
+                    $pathsToAdd = @('{local_bin}', '{npm_bin}', '{winget_links}')
+                    $current = [Environment]::GetEnvironmentVariable('Path', 'User')
+                    if ($null -eq $current) {{ $current = '' }}
+                    $parts = $current -split ';' | Where-Object {{ $_.Trim() -ne '' }}
+                    $changed = $false
+                    foreach ($p in $pathsToAdd) {{
+                        if (Test-Path $p) {{
+                            $exists = $false
+                            foreach ($part in $parts) {{
+                                if ($part.Trim().TrimEnd('\') -ieq $p.Trim().TrimEnd('\')) {{
+                                    $exists = $true
+                                    break
+                                }}
+                            }}
+                            if (-not $exists) {{
+                                $parts += $p
+                                $changed = $true
                             }}
                         }}
-                        if (-not $exists) {{
-                            $parts += $p
-                            $changed = $true
-                        }}
                     }}
-                }}
-                if ($changed) {{
-                    $newPath = $parts -join ';'
-                    [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-                }}
-                "#,
-                local_bin = local_bin.replace('\'', "''"),
-                npm_bin = npm_bin.replace('\'', "''"),
-                winget_links = winget_links.replace('\'', "''"),
-            );
+                    if ($changed) {{
+                        $newPath = $parts -join ';'
+                        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+                    }}
+                    "#,
+                    local_bin = local_bin.replace('\'', "''"),
+                    npm_bin = npm_bin.replace('\'', "''"),
+                    winget_links = winget_links.replace('\'', "''"),
+                );
 
-            let _ = std::process::Command::new("powershell.exe")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
-                .output();
-        }
+                let _ = std::process::Command::new("powershell.exe")
+                    .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+                    .output();
+            }
+        });
     }
 
     apply_augmented_path_to_current_process();

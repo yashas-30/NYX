@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { AppDashboard } from '@src/features/dashboard';
-import { Toaster } from 'sonner';
-import { toast } from '@src/shared/components/ui/sonner';
+import { SharedChatView } from '@src/features/chat';
+import { Toaster, toast } from '@src/shared/components/ui/sonner';
 import { useTheme } from '@src/shared/context/ThemeContext';
 import { ErrorBoundary } from '@src/shared/components/ErrorBoundary';
-import { useNyxStore } from '@src/shared/store/useNyxStore';
+import { useNyxStore } from '@src/stores/useNyxStore';
 import { DebugLogger } from '@src/core/utils/DebugLogger';
 import { Providers } from './providers';
 import { WindowResizeHandles } from '@src/shared/components/WindowResizeHandles';
-import { useFluidScaler } from '@src/shared/hooks/useFluidScaler';
 
 export default function App() {
   return (
@@ -19,20 +18,19 @@ export default function App() {
 }
 
 function AppContent() {
-  useFluidScaler();
   const { theme } = useTheme();
   const privacyMode = useNyxStore((state) => state.privacyMode);
   const clearPrivacyData = useNyxStore((state) => state.clearPrivacyData);
 
   useEffect(() => {
     DebugLogger.init();
-    useNyxStore.getState().loadSecureKeys();
     let unlistenDownload: (() => void) | null = null;
     let unlistenDownloadComplete: (() => void) | null = null;
 
-    // Initialize Local LLM Environment
+    // Initialize Local LLM Environment after vault keys finish loading
     const initLocalLLM = async () => {
       try {
+        await useNyxStore.getState().loadSecureKeys();
         if (
           typeof window !== 'undefined' &&
           ('__TAURI__' in window || '__TAURI_INTERNALS__' in window)
@@ -56,19 +54,57 @@ function AppContent() {
             }
           );
 
-          unlistenDownloadComplete = await listen('llm-download-complete', () => {
+          unlistenDownloadComplete = await listen('llm-download-complete', async () => {
             if (toastId) toast.success('Local model downloaded successfully!', { id: toastId });
             toastId = undefined;
-          });
 
-          // Ensure assets exist (downloads if missing) - run in background
-          invoke('download_local_model').catch((err) => {
-            if (String(err).includes('already being downloaded')) {
-              console.log('[App] Local LLM init skipped: download already in progress');
-            } else {
-              console.error('[App] Failed to init Local LLM:', err);
+            const nyxState = useNyxStore.getState();
+            const hasAnyApiKey = Object.values(nyxState.apiKeys || {}).some(
+              (k) => typeof k === 'string' && k.trim() !== ''
+            );
+
+            // Auto-start bundled model in Free Mode if user has no cloud API keys configured
+            if (!hasAnyApiKey) {
+              try {
+                await invoke('start_local_server', {
+                  modelId: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+                  contextSize: 4096,
+                  gpuLayers: null,
+                  cpuThreads: 4,
+                });
+                useNyxStore.getState().setLocalModelId('qwen2.5-1.5b-instruct-q4_k_m.gguf');
+                toast.success('NYX Free Mode Active: Qwen 2.5 1.5B running on-device.');
+              } catch (startErr) {
+                console.debug('[FreeTier] Auto-start local model note:', startErr);
+              }
             }
           });
+
+          // Ensure assets exist: if no API keys are configured, bootstrap lightweight Qwen2.5 1.5B
+          const nyxState = useNyxStore.getState();
+          const hasAnyApiKey = Object.values(nyxState.apiKeys || {}).some(
+            (k) => typeof k === 'string' && k.trim() !== ''
+          );
+
+          if (!hasAnyApiKey) {
+            invoke('hf_download_model', {
+              modelId: 'Qwen/Qwen2.5-1.5B-Instruct-GGUF',
+              filename: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+              revision: 'main',
+            }).catch((err) => {
+              if (!String(err).includes('already')) {
+                invoke('download_local_model').catch(() => {});
+              }
+            });
+          } else {
+            invoke('download_local_model').catch((err) => {
+              if (String(err).includes('already being downloaded')) {
+                console.log('[App] Local LLM init skipped: download already in progress');
+              } else {
+                console.error('[App] Failed to init Local LLM:', err);
+              }
+            });
+          }
         }
       } catch (err) {
         console.error('[App] Init Local LLM failed:', err);
@@ -76,8 +112,14 @@ function AppContent() {
     };
     initLocalLLM();
 
-    // Sync search settings to backend (DuckDuckGo Multi-Engine)
+    // Sync search settings to backend (DuckDuckGo Multi-Engine) when running in Tauri desktop
     const syncSearchSettings = async () => {
+      if (
+        typeof window === 'undefined' ||
+        (!('__TAURI__' in window) && !('__TAURI_INTERNALS__' in window))
+      ) {
+        return;
+      }
       try {
         const { invoke } = await import('@tauri-apps/api/core');
         await invoke('set_search_settings', {
@@ -146,102 +188,7 @@ function AppContent() {
         )}
       </ErrorBoundary>
       <WindowResizeHandles />
-
-      {/* 
-      User requested to disable all toast popups app-wide
-      <Toaster
-        position="bottom-right"
-        theme={theme}
-        expand={false}
-        richColors
-        closeButton
-        toastOptions={{
-          style: {
-            background: 'var(--card)',
-            backdropFilter: 'blur(20px)',
-            border: '1px solid var(--border)',
-            borderRadius: '8px',
-            fontSize: '10px',
-            fontWeight: '900',
-            textTransform: 'uppercase',
-            letterSpacing: '0.1em',
-            color: 'var(--foreground)',
-          },
-        }}
-      /> 
-      */}
-    </div>
-  );
-}
-
-function SharedChatView() {
-  const [data, setData] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const shareId = window.location.pathname.split('/').pop();
-    if (!shareId) {
-      setError('Invalid share URL');
-      return;
-    }
-
-    import('@tauri-apps/api/core').then(({ invoke }) => {
-      invoke('db_get_shared_conversation', { shareId })
-        .then((d: any) => {
-          if (!d) throw new Error('Shared conversation not found or expired');
-          setData(d);
-        })
-        .catch((e: any) => setError(e.message || String(e)));
-    });
-  }, []);
-
-  if (error) {
-    return (
-      <div className="flex items-center justify-center h-screen bg-background text-foreground flex-col gap-4">
-        <h1 className="text-2xl text-red-500 font-bold">Error</h1>
-        <p>{error}</p>
-        <a href="/" className="text-primary hover:underline">
-          Return to App
-        </a>
-      </div>
-    );
-  }
-
-  if (!data) {
-    return (
-      <div className="flex items-center justify-center h-screen bg-background">
-        <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-md animate-spin" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="h-screen flex flex-col bg-background text-foreground w-full max-w-screen-2xl mx-auto border-x border-border">
-      <div className="p-4 border-b border-border flex justify-between items-center bg-card">
-        <div>
-          <h1 className="font-bold text-lg">{data.title || 'Shared Conversation'}</h1>
-          <p className="text-xs text-muted-foreground">
-            Shared on {new Date(data.sharedAt).toLocaleString()}
-          </p>
-        </div>
-        <a
-          href="/"
-          className="px-4 py-2 bg-primary text-primary-foreground text-sm rounded-md font-bold hover:bg-primary/90"
-        >
-          Open in NYX
-        </a>
-      </div>
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {data.messages?.map((msg: any, i: number) => (
-          <div
-            key={i}
-            className={`p-4 rounded-md ${msg.role === 'user' ? 'bg-primary/10 ml-12' : 'bg-muted mr-12'}`}
-          >
-            <div className="text-xs font-bold mb-2 uppercase opacity-50">{msg.role}</div>
-            <div className="whitespace-pre-wrap text-sm">{msg.content}</div>
-          </div>
-        ))}
-      </div>
+      <Toaster position="top-right" />
     </div>
   );
 }

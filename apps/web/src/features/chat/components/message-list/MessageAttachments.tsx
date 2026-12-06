@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { ImageIcon, FileText, X } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { getDomainFaviconUrl } from '../../../../core/services/mediaEngine';
+import { getDomainFaviconUrl, unwrapImageUrl } from '../../../../core/services/mediaEngine';
 
 // ---------------------------------------------------------------------------
 // Inline Source Avatar Component
@@ -26,7 +26,7 @@ export const InlineSourceAvatar: React.FC<{ href: string; children?: React.React
         target="_blank"
         rel="noopener noreferrer"
         title={`Source: ${domain}`}
-        className="inline-flex items-center gap-1.5 px-2 py-0.5 mx-1 my-0.5 rounded-full bg-muted/60 hover:bg-muted/90 border border-border/70 text-foreground transition-all hover:scale-105 active:scale-95 no-underline align-middle text-xs group cursor-pointer shadow-2xs"
+        className="inline-flex items-center gap-1.5 px-2 py-0.5 ml-1.5 mr-0.5 my-0.5 rounded-full bg-muted/60 hover:bg-muted/90 border border-border/70 text-foreground transition-all hover:scale-105 active:scale-95 no-underline align-middle text-xs group cursor-pointer shadow-2xs"
       >
         {!imgError ? (
           <img
@@ -60,7 +60,7 @@ export const ImageAttachment: React.FC<{ src: string; alt?: string }> = memo(({ 
 
   const displaySrc = useMemo(() => {
     if (!src) return '';
-    let cleaned = src.trim();
+    let cleaned = unwrapImageUrl(src.trim());
     if (cleaned.startsWith('//')) {
       cleaned = `https:${cleaned}`;
     }
@@ -98,15 +98,37 @@ export const ImageAttachment: React.FC<{ src: string; alt?: string }> = memo(({ 
       // Fetch base64 data URL via Rust backend proxy (bypasses webview CORS & hotlink blocks)
       invoke<string>('fetch_image_data_url_command', { url: displaySrc })
         .then((b64DataUrl: string) => {
-          if (b64DataUrl) {
+          if (b64DataUrl && b64DataUrl.startsWith('data:image/')) {
             setProxiedSrc(b64DataUrl);
             setError(false);
           } else {
-            setError(true);
+            invoke<{ base64: string; mime_type: string }>('fetch_image_base64', {
+              url: displaySrc,
+            })
+              .then((res) => {
+                if (res?.base64) {
+                  setProxiedSrc(`data:${res.mime_type || 'image/jpeg'};base64,${res.base64}`);
+                  setError(false);
+                } else {
+                  setError(true);
+                }
+              })
+              .catch(() => setError(true));
           }
         })
         .catch(() => {
-          setError(true);
+          invoke<{ base64: string; mime_type: string }>('fetch_image_base64', {
+            url: displaySrc,
+          })
+            .then((res) => {
+              if (res?.base64) {
+                setProxiedSrc(`data:${res.mime_type || 'image/jpeg'};base64,${res.base64}`);
+                setError(false);
+              } else {
+                setError(true);
+              }
+            })
+            .catch(() => setError(true));
         });
     } else {
       setError(true);

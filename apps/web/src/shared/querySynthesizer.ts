@@ -7,6 +7,8 @@
  * to produce clean, high-precision search keywords for search engines.
  */
 
+import { isDeicticOrPronounQuery } from '../core/prompts/classifier';
+
 // Action verbs used when directing the assistant
 const ACTION_VERBS = [
   'create',
@@ -70,6 +72,7 @@ const GENERIC_ACTION_PREFIX_REGEX = new RegExp(
  */
 export function distillSearchQuery(rawPrompt: string): string {
   if (!rawPrompt || typeof rawPrompt !== 'string') return '';
+  if (isDeicticOrPronounQuery(rawPrompt)) return '';
 
   let text = rawPrompt.trim();
 
@@ -134,7 +137,10 @@ export function distillSearchQuery(rawPrompt: string): string {
     .trim();
 
   // 8. Fallback: if all text was stripped or remaining text is trivial (< 3 chars)
-  if (!text || text.length < 3) {
+  if (!text || text.length < 3 || isDeicticOrPronounQuery(text)) {
+    if (isDeicticOrPronounQuery(rawPrompt) || isDeicticOrPronounQuery(text)) {
+      return '';
+    }
     const sanitizedRaw = rawPrompt
       .replace(/^\/(?:web|search|deep|image|img|research)\s+/i, '')
       .replace(
@@ -143,7 +149,14 @@ export function distillSearchQuery(rawPrompt: string): string {
       )
       .replace(LEADING_POLITENESS_REGEX, '')
       .trim();
+    if (isDeicticOrPronounQuery(sanitizedRaw)) {
+      return '';
+    }
     text = sanitizedRaw;
+  }
+
+  if (isDeicticOrPronounQuery(text)) {
+    return '';
   }
 
   // 9. Cap length: search engines perform best with <= 12 terms (max ~120 characters)

@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Folder } from 'lucide-react';
 import { ModelDefinition, ChatMessage, ToolCall } from '@src/infrastructure/types';
 import { toast } from '@src/shared/components/ui/sonner';
+import { exportChat } from '@src/utils/export';
 
 import { ChatHeader } from './ChatHeader';
 import {
@@ -22,12 +23,13 @@ import {
 import { ChatPromptInput, AttachedFileItem } from './ChatPromptInput';
 import { ChatSidebar } from './ChatSidebar';
 import { CodeBlockPanel, CodeBlockItem } from './CodeBlockPanel';
+import { mountFileToWorkspace } from '@src/workers/usePyodideRunner';
 import { applySearchReplace } from '../utils/searchReplace';
 import { getCustomModelIcon } from '@src/shared/utils/modelIcons';
 import { useChatLogic } from '../hooks/useChatLogic';
 import { MemoryPanel } from './MemoryPanel';
-import { useNyxStore } from '@src/shared/store/useNyxStore';
-import { useModelStore } from '@src/core/stores/useModelStore';
+import { useNyxStore } from '@src/stores/useNyxStore';
+import { useModelStore } from '@src/stores/useModelStore';
 import { useAppStore } from '@src/stores/useAppStore';
 import { BranchingTreePanel } from './BranchingTreePanel';
 import {
@@ -182,6 +184,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   // --- Right-Side Code Block Window State ---
   const [activeCodeBlock, setActiveCodeBlock] = useState<CodeBlockItem | null>(null);
   const editingBaseCodeRef = useRef<CodeBlockItem | null>(null);
+  const activeCodeBlockRef = useRef<CodeBlockItem | null>(null);
+  activeCodeBlockRef.current = activeCodeBlock;
+  const promptRef = useRef<string>(prompt);
+  promptRef.current = prompt;
+  const pendingImagesRef = useRef<ChatImage[]>(pendingImages);
+  pendingImagesRef.current = pendingImages;
+  const pendingFilesRef = useRef<AttachedFileItem[]>(pendingFiles);
+  pendingFilesRef.current = pendingFiles;
 
   // --- Project State ---
   const activeProjectId = useNyxStore((s) => s.activeProjectId);
@@ -205,22 +215,32 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const localModelId = useNyxStore((s) => s.localModelId);
 
   // Since selecting a model clears the opposing state, we can just pick whichever is set.
-  const currentModelId = localModelId || cloudModelId || models['nyx'];
+  const currentModelId = cloudModelId || localModelId || models['nyx'];
   const localLibraryModels = useModelStore((s) => s.localLibraryModels);
 
   const mergedModels = useMemo(() => {
     const seenIds = new Set<string>();
     const combined = [...allModels, ...localLibraryModels];
     return combined.filter((m) => {
-      if (seenIds.has(m.id)) return false;
-      seenIds.add(m.id);
+      if (!m || !m.id) return false;
+      const key = `${m.provider || 'unknown'}:${m.id}`;
+      if (seenIds.has(key)) return false;
+      seenIds.add(key);
       return true;
     });
   }, [allModels, localLibraryModels]);
 
   const currentModel = useMemo(() => {
     if (!currentModelId) return null;
+    const activeProvider =
+      useAppStore.getState().selectedModel?.provider ||
+      useNyxStore.getState().currentModel?.provider;
     return (
+      mergedModels.find(
+        (m) =>
+          (m.id === currentModelId || (m as any).realId === currentModelId) &&
+          (!activeProvider || m.provider === activeProvider)
+      ) ||
       mergedModels.find((m) => m.id === currentModelId || (m as any).realId === currentModelId) ||
       null
     );
@@ -326,6 +346,18 @@ export const ChatPage: React.FC<ChatPageProps> = ({
 
     if (userDismissedRef.current) return;
 
+    // Guard: Only auto-open the side panel during active streaming if in coder mode,
+    // or if the code panel is ALREADY open, or if an existing code block is actively being edited.
+    // In standard chat, deep research, writer, zen, etc., code blocks render inline cleanly
+    // rather than spontaneously hijacking the viewport and splitting the window layout.
+    const isExplicitCoder = activeMode === 'coder';
+    const isAlreadyOpen = activeCodeBlockRef.current !== null;
+    const isEditingBase = !!editingBaseCodeRef.current?.code;
+
+    if (!isExplicitCoder && !isAlreadyOpen && !isEditingBase) {
+      return;
+    }
+
     // 1. If currently modifying an existing code block, check for SEARCH/REPLACE blocks
     if (editingBaseCodeRef.current?.code) {
       const patchResult = applySearchReplace(
@@ -370,7 +402,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       title: resolvedTitle,
       isStreaming: !streamBlock.isClosed,
     });
-  }, [activeStreamMessage?.content, lastUserPrompt]);
+  }, [activeStreamMessage?.content, lastUserPrompt, activeMode]);
 
   // When stream finishes, mark activeCodeBlock as finalized (not streaming)
   useEffect(() => {
@@ -380,7 +412,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     }
   }, [activeStreamMessage, activeCodeBlock?.isStreaming]);
 
-  // Listen for direct code updates from external coding subagents
+  // Listen for direct code updates from code block events
   useEffect(() => {
     const handleCodeBlockUpdate = (e: Event) => {
       const customEvent = e as CustomEvent<{ code: string; language: string; filename?: string }>;
@@ -428,7 +460,10 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   // --- Submit handler ---
   const handleSubmit = useCallback(
     async (finalPrompt: string, images?: ChatImage[]): Promise<boolean> => {
-      const hasFiles = pendingFiles.length > 0;
+      const currentFiles = pendingFilesRef.current;
+      const currentImages = pendingImagesRef.current;
+      const currentCodeBlock = activeCodeBlockRef.current;
+      const hasFiles = currentFiles.length > 0;
       if ((!finalPrompt.trim() && (!images || images.length === 0) && !hasFiles) || isLoading)
         return false;
 
@@ -449,23 +484,23 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       );
 
       if (embeddedCodeMatch) {
-        const lang = embeddedCodeMatch[1] || activeCodeBlock?.language || 'code';
+        const lang = embeddedCodeMatch[1] || currentCodeBlock?.language || 'code';
         const snippetCode = embeddedCodeMatch[2];
         const userReq = (embeddedCodeMatch[3] || '').trim();
         effectivePrompt = userReq || 'Please update the code as instructed.';
         editCodeContext = {
           code: snippetCode,
           language: lang,
-          filename: activeCodeBlock?.filename || 'snippet',
-          title: activeCodeBlock?.title || 'Code Block',
+          filename: currentCodeBlock?.filename || 'snippet',
+          title: currentCodeBlock?.title || 'Code Block',
         };
       } else if (
-        activeCodeBlock?.code &&
+        currentCodeBlock?.code &&
         /\b(?:edit|change|modify|update|fix|refactor|add|remove|replace|make|tweak|adjust|improve|rewrite|implement|bug|error|style|function|feature)\b/i.test(
           finalPrompt
         )
       ) {
-        editCodeContext = { ...activeCodeBlock };
+        editCodeContext = { ...currentCodeBlock };
       }
 
       let contextInjection: string | undefined = undefined;
@@ -488,9 +523,9 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       }
 
       // Optimistically clear the input so it doesn't stay in the text box while generating
-      const previousPrompt = prompt;
-      const previousImages = pendingImages;
-      const previousFiles = pendingFiles;
+      const previousPrompt = promptRef.current;
+      const previousImages = currentImages;
+      const previousFiles = currentFiles;
       setPrompt('');
       setPendingImages([]);
       setPendingFiles([]);
@@ -532,7 +567,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       }
       return success;
     },
-    [isLoading, currentModelId, parentRunChat, pendingImages, pendingFiles, prompt, activeCodeBlock]
+    [isLoading, currentModelId, parentRunChat]
   );
 
   // --- Copy handler ---
@@ -616,47 +651,6 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     });
   }
 
-  function extractCleanTextFromDocument(fileName: string, rawText: string): string {
-    const isPdf = /\.pdf$/i.test(fileName);
-    if (!isPdf) return rawText;
-
-    const matches: string[] = [];
-    const tjRegex = /\(([^)]+)\)\s*(?:Tj|'|")/g;
-    let m: RegExpExecArray | null;
-    while ((m = tjRegex.exec(rawText)) !== null) {
-      const clean = m[1].replace(/\\([()\\])/g, '$1').trim();
-      if (clean.length > 0) matches.push(clean);
-    }
-
-    const tjArrayRegex = /\[((?:\([^)]*\)|[0-9.-]+|\s+)+)\]\s*TJ/gi;
-    while ((m = tjArrayRegex.exec(rawText)) !== null) {
-      const inner = m[1];
-      const subMatch = inner.match(/\(([^)]*)\)/g);
-      if (subMatch) {
-        const line = subMatch.map((s) => s.slice(1, -1).replace(/\\([()\\])/g, '$1')).join('');
-        if (line.trim().length > 0) matches.push(line.trim());
-      }
-    }
-
-    if (matches.length >= 3) {
-      return matches.join('\n');
-    }
-
-    const printable = rawText.match(/[\x20-\x7E\t\n\r]{4,}/g) || [];
-    const filtered = printable.filter(
-      (b) =>
-        !b.startsWith('/Type') &&
-        !b.startsWith('/Filter') &&
-        !b.startsWith('/Length') &&
-        !b.startsWith('/Font') &&
-        !b.includes('endobj') &&
-        !b.includes('endstream') &&
-        !b.includes('xref') &&
-        !b.includes('trailer')
-    );
-    return filtered.join('\n').trim() || `[PDF document "${fileName}" content attached]`;
-  }
-
   const handleAttachFiles = useCallback(
     async (files: File[]) => {
       const MAX_ATTACHMENTS = 4;
@@ -738,15 +732,58 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           continue;
         }
 
-        // Text document, code file, or PDF
+        // Text document, code file, PDF, DOCX, XLSX, or CSV
         try {
-          const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+          const isDocument =
+            /\.(pdf|docx|xlsx|xls|csv|tsv)$/i.test(file.name) ||
+            file.type === 'application/pdf' ||
+            file.type ===
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+            file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
           let text = '';
-          if (isPdf) {
-            const raw = await file.text();
-            text = extractCleanTextFromDocument(file.name, raw);
+          if (isDocument) {
+            try {
+              const buffer = await file.arrayBuffer();
+              let binary = '';
+              const bytes = new Uint8Array(buffer);
+              const len = bytes.byteLength;
+              for (let i = 0; i < len; i++) {
+                binary += String.fromCharCode(bytes[i]);
+              }
+              const base64Data = btoa(binary);
+
+              const res = await invoke<{
+                filename: string;
+                format: string;
+                markdown: string;
+                total_chars: number;
+              }>('parse_document_from_bytes', { filename: file.name, base64Data });
+              text = res.markdown;
+
+              // Mount document into Pyodide virtual workspace for python execution
+              mountFileToWorkspace(file.name, base64Data, true).catch(() => {});
+
+              const currentSid = chatSessions.activeSid;
+              if (currentSid) {
+                invoke<number>('chunk_and_embed_document_bytes', {
+                  sessionId: currentSid,
+                  filename: file.name,
+                  base64Data,
+                })
+                  .then((chunkCount) => {
+                    toast.success(`Indexed "${file.name}" (${chunkCount} chunks)`);
+                  })
+                  .catch(() => {});
+              }
+            } catch (docErr) {
+              console.warn('[DocParser] Native parse fallback:', docErr);
+              text = await file.text();
+              mountFileToWorkspace(file.name, text).catch(() => {});
+            }
           } else {
             text = await file.text();
+            mountFileToWorkspace(file.name, text).catch(() => {});
           }
 
           setPendingFiles((prev) => [
@@ -756,12 +793,12 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               name: file.name,
               size: file.size,
               type: isCode ? 'code' : 'document',
-              mimeType: file.type || (isPdf ? 'application/pdf' : 'text/plain'),
+              mimeType: file.type || 'text/plain',
               content: text,
             },
           ]);
           toast.success(
-            `Attached ${isPdf ? 'PDF document' : isCode ? 'code file' : 'document'} "${file.name}"`
+            `Attached ${isDocument ? 'document' : isCode ? 'code file' : 'text'} "${file.name}"`
           );
         } catch (err: any) {
           toast.error(`Failed to read ${file.name}: ${err.message || String(err)}`);
@@ -784,10 +821,20 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         }
 
         const promises = images.map((file) => compressAndResizeImage(file));
-        Promise.all(promises).then((newImages) => {
-          setPendingImages((prev) => [...prev, ...newImages]);
-          toast.success(`Attached ${newImages.length} image(s)`);
-        });
+        Promise.all(promises)
+          .then((newImages) => {
+            const validImages = newImages.filter((img) => img && img.data && img.data.length > 0);
+            if (validImages.length > 0) {
+              setPendingImages((prev) => [...prev, ...validImages]);
+              toast.success(`Attached ${validImages.length} image(s)`);
+            } else {
+              toast.error('Could not process attached image(s)');
+            }
+          })
+          .catch((err) => {
+            console.error('Failed to process image attachments:', err);
+            toast.error('Failed to process one or more images');
+          });
       }
     },
     [currentModel, currentModelId, pendingImages.length, pendingFiles.length]
@@ -803,11 +850,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
 
   // --- Export chat ---
   const handleExport = useCallback(
-    (format: 'markdown' | 'json' | 'txt' | 'html' | 'obsidian' | 'notion' | 'gist') => {
-      let content = '';
-      let mimeType = '';
-      let extension = '';
-
+    async (format: 'markdown' | 'json' | 'txt' | 'html' | 'obsidian' | 'notion' | 'gist') => {
       const getMarkdown = () => {
         const md = history
           .map((m) => {
@@ -819,97 +862,44 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         return `# ${title}\n\n*Exported from NYX AI Client*\n\n${md}`;
       };
 
-      switch (format) {
-        case 'markdown': {
-          content = getMarkdown();
-          mimeType = 'text/markdown';
-          extension = 'md';
-          break;
-        }
-        case 'json':
-          content = JSON.stringify(
-            {
-              model: currentModelId,
-              exportedAt: new Date().toISOString(),
-              messages: history,
-            },
-            null,
-            2
-          );
-          mimeType = 'application/json';
-          extension = 'json';
-          break;
-        case 'txt':
-          content = history.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n');
-          mimeType = 'text/plain';
-          extension = 'txt';
-          break;
-        case 'html': {
-          const title = chatSessions?.activeSession?.title || 'Chat Export';
-          content = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>NYX Chat Export - ${title}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #0f172a; color: #cbd5e1; max-width: 800px; margin: 40px auto; padding: 20px; line-height: 1.6; }
-    h1 { color: #f8fafc; font-size: 24px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-bottom: 30px; }
-    .msg { margin-bottom: 24px; padding: 16px; border-radius: 12px; }
-    .user { background: #1e293b; border-left: 4px solid #3b82f6; }
-    .assistant { background: #1e1b4b; border-left: 4px solid #6366f1; }
-    .role { font-weight: bold; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #94a3b8; margin-bottom: 8px; }
-    .content { font-size: 14px; white-space: pre-wrap; }
-    code { font-family: monospace; background: #0f172a; padding: 2px 6px; border-radius: 4px; color: #f43f5e; }
-    pre { background: #0f172a; padding: 16px; border-radius: 8px; overflow-x: auto; border: 1px solid #1e293b; }
-    pre code { background: none; padding: 0; color: inherit; }
-  </style>
-</head>
-<body>
-  <h1>${title}</h1>
-  ${history
-    .map(
-      (m) => `
-    <div class="msg ${m.role}">
-      <div class="role">${m.role}</div>
-      <div class="content">${m.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
-    </div>
-  `
-    )
-    .join('')}
-</body>
-</html>`;
-          mimeType = 'text/html';
-          extension = 'html';
-          break;
-        }
-        case 'obsidian': {
-          const title = chatSessions?.activeSession?.title || 'Chat Export';
-          const obsidianUrl = `obsidian://new?title=${encodeURIComponent(title)}&content=${encodeURIComponent(getMarkdown())}`;
-          window.open(obsidianUrl);
-          toast.success('Opened Obsidian export');
-          return;
-        }
-        case 'notion':
-        case 'gist': {
-          const finalMd = getMarkdown();
-          navigator.clipboard.writeText(finalMd);
-          toast.success(
-            `Copied ${format === 'notion' ? 'Notion' : 'GitHub Gist'} formatted Markdown to clipboard!`
-          );
-          return;
-        }
+      if (format === 'obsidian') {
+        const title = chatSessions?.activeSession?.title || 'Chat Export';
+        const obsidianUrl = `obsidian://new?title=${encodeURIComponent(title)}&content=${encodeURIComponent(getMarkdown())}`;
+        window.open(obsidianUrl);
+        toast.success('Opened Obsidian export');
+        return;
       }
 
-      const blob = new Blob([content], { type: mimeType });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `nyx-chat-${Date.now()}.${extension}`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success(`Exported chat as ${format.toUpperCase()}`);
+      if (format === 'notion' || format === 'gist') {
+        const finalMd = getMarkdown();
+        await navigator.clipboard.writeText(finalMd);
+        toast.success(
+          `Copied ${format === 'notion' ? 'Notion' : 'GitHub Gist'} formatted Markdown to clipboard!`
+        );
+        return;
+      }
+
+      try {
+        const blob = await exportChat(history as any, format as any);
+        const extensionMap: Record<string, string> = {
+          markdown: 'md',
+          json: 'json',
+          txt: 'txt',
+          html: 'html',
+        };
+        const ext = extensionMap[format] || 'txt';
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `nyx-chat-${Date.now()}.${ext}`;
+        a.click();
+        URL.revokeObjectURL(url);
+        toast.success(`Exported chat as ${format.toUpperCase()}`);
+      } catch (err: any) {
+        toast.error(`Export failed: ${err?.message || String(err)}`);
+      }
     },
-    [history, currentModelId, chatSessions?.activeSession?.title]
+    [history, chatSessions?.activeSession?.title]
   );
 
   // --- Share chat ---
@@ -1049,6 +1039,26 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     [handleSubmit]
   );
 
+  const handleCloseCodePanel = useCallback(() => {
+    userDismissedRef.current = true;
+    editingBaseCodeRef.current = null;
+    setActiveCodeBlock(null);
+    if (isLoading) {
+      stopChat();
+    }
+  }, [isLoading, stopChat]);
+
+  const handleModelSettingsChange = useCallback(
+    (settings: any) => {
+      if (currentModelId) {
+        useNyxStore.getState().updateModelConfig(currentModelId, settings);
+      } else {
+        useNyxStore.getState().updateModelSettings(settings);
+      }
+    },
+    [currentModelId]
+  );
+
   return (
     <motion.div
       key="chat"
@@ -1139,7 +1149,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         />
 
         {activeProject && (
-          <div className="bg-primary/5 border-b border-primary/20 px-4 py-2 flex items-center justify-between shrink-0 animate-fade-in">
+          <div className="bg-card/80 border-b border-border pl-4 pr-4 pt-14 pb-2 flex items-center justify-between shrink-0 animate-fade-in">
             <div className="flex items-center gap-2">
               <span className="text-sm select-none flex items-center justify-center shrink-0">
                 {activeProject.icon ? (
@@ -1169,74 +1179,65 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           </div>
         )}
 
-        {/* CHAT MESSAGE LIST */}
-        <ChatMessageList
-          history={history}
-          activeStreamMessage={activeStreamMessage}
-          isLoading={isLoading}
-          onCopy={copyToClipboard}
-          copiedId={copiedId}
-          suggestedPrompts={suggestedPrompts}
-          onSuggestedPromptClick={handleSuggestedPromptClick}
-          submitReward={submitReward}
-          onEditMessage={handleEditMessage}
-          onSubmitPrompt={(promptText) => handleSubmit(promptText)}
-          onRegenerate={handleRegenerate}
-          onBranchFromMessage={handleBranch}
-          activeModel={currentModel?.name}
-          onArtifactClick={handleVisualClick}
-          onOpenCodePanel={handleOpenCodePanel}
-          approveTool={approveTool}
-          rejectTool={rejectTool}
-        />
+        {/* CHAT MESSAGE LIST & FLOATING FROSTED GLASS DOCK */}
+        <div className="flex-1 min-h-0 relative flex flex-col w-full overflow-hidden">
+          <ChatMessageList
+            history={history}
+            activeStreamMessage={activeStreamMessage}
+            isLoading={isLoading}
+            onCopy={copyToClipboard}
+            copiedId={copiedId}
+            suggestedPrompts={suggestedPrompts}
+            onSuggestedPromptClick={handleSuggestedPromptClick}
+            submitReward={submitReward}
+            onEditMessage={handleEditMessage}
+            onSubmitPrompt={handleSubmit}
+            onRegenerate={handleRegenerate}
+            onBranchFromMessage={handleBranch}
+            activeModel={currentModel?.name}
+            onArtifactClick={handleVisualClick}
+            onOpenCodePanel={handleOpenCodePanel}
+            approveTool={approveTool}
+            rejectTool={rejectTool}
+          />
 
-        {/* CHAT PROMPT INPUT */}
-        <ChatPromptInput
-          prompt={prompt}
-          onPromptChange={setPrompt}
-          onSubmit={handleSubmit}
-          isLoading={isLoading}
-          onStop={stopChat}
-          currentModelId={currentModelId}
-          currentModel={currentModel}
-          providerStatuses={providerStatuses}
-          gatewayUrls={gatewayUrls}
-          onModelSelect={handleModelChange}
-          onClearHistory={parentClearHistory}
-          onModelSettingsChange={(settings) => {
-            if (currentModelId) {
-              useNyxStore.getState().updateModelConfig(currentModelId, settings);
-            } else {
-              useNyxStore.getState().updateModelSettings(settings);
-            }
-          }}
-          modelSettings={activeSettings}
-          suggestedPrompts={suggestedPrompts}
-          onSuggestedPromptClick={handleSuggestedPromptClick}
-          getCustomModelIcon={getCustomModelIcon}
-          pendingImages={pendingImages}
-          onRemoveImage={handleRemoveImage}
-          onImagesChange={setPendingImages}
-          pendingFiles={pendingFiles}
-          onRemoveFile={handleRemoveFile}
-          onAttachFiles={handleAttachFiles}
-        />
+          {/* CHAT PROMPT INPUT (Frosted Glass Floating Dock) */}
+          <div className="absolute bottom-0 inset-x-0 z-30 pointer-events-none">
+            <ChatPromptInput
+              prompt={prompt}
+              onPromptChange={setPrompt}
+              onSubmit={handleSubmit}
+              isLoading={isLoading}
+              onStop={stopChat}
+              currentModelId={currentModelId}
+              currentModel={currentModel}
+              providerStatuses={providerStatuses}
+              gatewayUrls={gatewayUrls}
+              onModelSelect={handleModelChange}
+              onClearHistory={parentClearHistory}
+              onModelSettingsChange={handleModelSettingsChange}
+              modelSettings={activeSettings}
+              suggestedPrompts={suggestedPrompts}
+              onSuggestedPromptClick={handleSuggestedPromptClick}
+              getCustomModelIcon={getCustomModelIcon}
+              pendingImages={pendingImages}
+              onRemoveImage={handleRemoveImage}
+              onImagesChange={setPendingImages}
+              pendingFiles={pendingFiles}
+              onRemoveFile={handleRemoveFile}
+              onAttachFiles={handleAttachFiles}
+            />
+          </div>
+        </div>
       </div>
 
       {/* TRUE BLACK RIGHT-SIDE CODE BLOCK WINDOW */}
       <CodeBlockPanel
         codeBlock={activeCodeBlock}
         isOpen={!!activeCodeBlock}
-        onClose={() => {
-          userDismissedRef.current = true;
-          editingBaseCodeRef.current = null;
-          setActiveCodeBlock(null);
-          if (isLoading) {
-            stopChat();
-          }
-        }}
+        onClose={handleCloseCodePanel}
         onCodeChange={handleCodeBlockChange}
-        onAskAiEdit={(instruction) => handleSubmit(instruction)}
+        onAskAiEdit={handleSubmit}
       />
 
       {/* MEMORY MANAGER PANEL */}

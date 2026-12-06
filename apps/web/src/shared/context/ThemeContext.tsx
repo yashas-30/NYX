@@ -20,7 +20,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const toggleTheme = () => {
-    // No-op: Only dark mode is supported in NYX
+    // Dark gray is the default app theme
   };
 
   const value = React.useMemo(() => ({ theme, toggleTheme }), [theme]);

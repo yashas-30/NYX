@@ -32,10 +32,6 @@ function getIcon(provider: string | undefined, size: number, className: string):
     case 'nvidia-nim':
     case 'nvidia':
       return <Cpu size={size} strokeWidth={1.5} className={`${className} text-emerald-400`} />;
-    case 'groq':
-      return <Cpu size={size} strokeWidth={1.5} className={`${className} text-orange-400`} />;
-    case 'mistral':
-      return <Cpu size={size} strokeWidth={1.5} className={`${className} text-amber-400`} />;
     default:
       return <Cpu size={size} strokeWidth={1.5} className={className} />;
   }
@@ -60,12 +56,10 @@ export function getProviderLabel(provider: string | undefined): string {
   if (provider === 'meta') return 'Meta (Llama)';
   if (provider === 'microsoft') return 'Microsoft';
   if (provider === 'qwen') return 'Qwen (Alibaba)';
-  if (provider === 'mistral') return 'Mistral';
   if (provider === 'cohere') return 'Cohere';
   if (provider === 'openchat') return 'OpenChat';
   if (provider === 'openrouter') return 'OpenRouter';
   if (provider === 'nvidia-nim' || provider === 'nvidia') return 'NVIDIA NIM';
-  if (provider === 'groq') return 'Groq (LPU)';
   if (provider === 'community') return 'Community / Custom';
   return provider;
 }
@@ -87,14 +81,6 @@ export function inferProviderFromId(modelId: string | undefined): string | undef
     id.includes('integrate.api.nvidia.com')
   )
     return 'nvidia-nim';
-  if (id.startsWith('groq') || id.includes('api.groq.com')) return 'groq';
-  if (
-    id.startsWith('mistral') ||
-    id.startsWith('ministral') ||
-    id.startsWith('codestral') ||
-    id.includes('api.mistral.ai')
-  )
-    return 'mistral';
 
   return undefined;
 }

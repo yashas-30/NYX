@@ -18,17 +18,17 @@ export const CollapsibleUserText: React.FC<CollapsibleUserTextProps> = memo(({ c
 
   return (
     <>
-      <div className="text-[14.5px] font-sans font-normal leading-relaxed text-slate-200 dark:text-slate-100 select-text whitespace-pre-wrap tracking-tight">
+      <div className="text-[14.5px] font-sans font-normal leading-relaxed text-foreground select-text whitespace-pre-wrap tracking-tight">
         {displayText}
       </div>
       {shouldCollapse && (
         <button
           onClick={() => setIsExpanded(!isExpanded)}
-          className="mt-2 text-[10px] font-mono font-bold uppercase tracking-wider text-accent hover:text-accent/80 transition-all cursor-pointer flex items-center gap-1.5 outline-none select-none"
+          className="mt-2 text-xs font-mono font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-all cursor-pointer flex items-center gap-1.5 outline-none select-none"
         >
           <span>{isExpanded ? 'Show Less' : 'Show More'}</span>
           <ChevronDown
-            size={10}
+            size={14}
             className={`transform transition-transform duration-200 ${isExpanded ? 'rotate-180' : 'rotate-0'}`}
           />
         </button>

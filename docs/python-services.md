@@ -2,32 +2,19 @@
 
 NYX leverages external Python services spawned via `server.ts` to extend the capabilities of the primary Node.js backend. These services act as specialized, self-contained microservices running locally to perform heavy AI inference, prompt processing, and web scraping—tasks that the Python ecosystem excels at.
 
-## 1. Scrapling (`scrapling_server.py`)
+## 1. Native Web Search & Resilient Scraping (Rust Engine)
 
-**Port:** 3002 (Default)
-**Purpose:** Web Search and Content Scraping
+**Architecture:** Native Tauri Rust Engine (`src-tauri/src/commands/tools/web_search.rs` & `scraper.rs`)
+**Purpose:** Ultra-fast, zero-overhead Web Search and Semantic Markdown Content Scraping
 
-The Scrapling service is the core intelligence gatherer for the AI agent. It allows the agent to break out of its training data cutoff and fetch real-time context.
+Web Search and scraping in NYX are entirely self-contained inside the native Rust binary, requiring **zero Python runtime, zero local daemon processes, and zero open localhost ports**.
 
 ### Key Capabilities
 
-- **DuckDuckGo Search (`ddgs`)**: Performs real-time search queries based on the agent's contextual requests.
-- **HTML Parsing & Scraping (`scrapling` & `html2text`)**: Connects to target URLs, bypasses basic bot protections using `curl_cffi` / `browserforge`, and parses dense HTML trees into clean markdown using `html2text`.
-
-### Integration Flow
-
-1. The frontend invokes `gatherSearchContext` via the `useChatPipeline.ts` React hook.
-2. The agent determines if a query needs search context.
-3. A REST POST request is sent to `http://127.0.0.1:3002`.
-4. Scrapling returns the top web results directly injected into the LLM context window.
-
-### Fallback & Resilience
-
-If Scrapling fails to bind to Port 3002 (due to a conflict) or the process dies:
-
-- `server.ts` catches the `EADDRINUSE` error and prevents a startup crash-loop.
-- The UI gracefully switches the Scrapling health badge to **Offline**.
-- The `withRetry` hook in `useChatPipeline.ts` traps connection errors and allows the LLM to proceed responding purely from its local knowledge base, preventing the generation pipeline from hanging.
+- **Dual-Endpoint DuckDuckGo Architecture**: Automatically queries `html.duckduckgo.com/html/` with timeframe filtering (`df=d|w|m|y`) for rich snippets, with automatic zero-delay fallback to `lite.duckduckgo.com/lite/`.
+- **Multi-Engine Concurrency & Reciprocal Rank Fusion (RRF)**: Concurrently searches DuckDuckGo, Bing Web, Google News RSS, and Wikipedia REST API via `tokio::join!`, ranking all candidate results using Reciprocal Rank Fusion ($k=60$) combined with BM25 semantic text scoring.
+- **Native HTML-to-Markdown Distillation**: High-throughput DOM parser powered by `scraper` (Servo engine). Distills arbitrary web pages into clean, semantic Markdown with code fence language detection, pipe-wrapped tables, and noise element stripping.
+- **Zero Port Polling**: Eliminates fragile Python `ddgs` loops and connection refused errors on ports 3001/3002.
 
 ---
 

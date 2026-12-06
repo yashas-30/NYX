@@ -8,12 +8,12 @@ import {
   LayersIcon as Layers,
 } from '@animateicons/react/lucide';
 import { RotateCcw, MemoryStick, Thermometer, Cpu, Settings2, Rocket, Eye } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@src/shared/components/ui/sonner';
 import { SectionLabel, ParamSlider } from '@shared/components/PromptInputSubcomponents';
 import { z } from 'zod';
-import { useModelStore } from '@core/stores/useModelStore';
+import { useModelStore } from '@src/stores/useModelStore';
 import { useAppStore } from '@src/stores/useAppStore';
-import { useNyxStore } from '@src/shared/store/useNyxStore';
+import { useNyxStore } from '@src/stores/useNyxStore';
 import { useLocalServerStatus, isModelLoaded } from '@shared/hooks/useLocalModels';
 import { parseTokenCount } from '@src/infrastructure/utils/provider';
 
@@ -504,7 +504,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
         splitMode: localSettings.splitMode,
         tensorSplit: localSettings.tensorSplit,
         reasoning: useAppStore.getState().reasoningEnabled,
-        loadVisionProjector: true,
+        loadVisionProjector: false,
         loadDraftModel: localSettings.enableSpeculative ?? true,
       });
 
@@ -603,7 +603,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                         Local Inference
                       </p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <p className="text-[8px] text-muted-foreground font-semibold uppercase tracking-wider">
+                        <p className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">
                           {currentModelId || 'GGUF Model'} · settings
                         </p>
                         <StatusDot running={serverRunning} loading={serverLoading || isLoading} />
@@ -613,39 +613,36 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
 
                   <div className="flex items-center gap-1.5">
                     {/* Analyze System */}
-                    <motion.button
-                      whileTap={{ scale: 0.88 }}
+                    <button
                       type="button"
                       onClick={handleAnalyzeSystem}
                       title="Auto-adjust based on system specs"
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[8px] font-black uppercase tracking-wider text-muted-foreground/35 hover:text-emerald-400 hover:bg-emerald-500/8 border border-transparent hover:border-emerald-500/15 transition-all"
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-emerald-400 hover:bg-emerald-500/10 border border-border hover:border-emerald-500/20 transition-colors cursor-pointer"
                     >
-                      <Zap size={9} />
-                      Analyze System
-                    </motion.button>
+                      <Zap size={11} />
+                      Analyze
+                    </button>
 
                     {/* Reset */}
-                    <motion.button
-                      whileTap={{ scale: 0.88 }}
+                    <button
                       type="button"
                       onClick={resetLocalSettings}
                       title="Reset to defaults"
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[8px] font-black uppercase tracking-wider text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent transition-all"
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground hover:bg-muted border border-border transition-colors cursor-pointer"
                     >
-                      <RotateCcw size={9} />
+                      <RotateCcw size={11} />
                       Reset
-                    </motion.button>
+                    </button>
 
                     {/* Apply & Restart */}
-                    <motion.button
-                      whileTap={{ scale: 0.88 }}
+                    <button
                       type="button"
                       onClick={handleApplyRestart}
                       disabled={isRestarting}
-                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[8px] font-black uppercase tracking-wider transition-all border ${
+                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider transition-colors border cursor-pointer ${
                         isRestarting
                           ? 'text-emerald-500/50 bg-emerald-500/5 border-emerald-500/10 cursor-not-allowed'
-                          : 'text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/20'
+                          : 'text-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30'
                       }`}
                     >
                       {isRestarting
@@ -653,17 +650,17 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                         : isModelLoaded(currentModelId, loadedLocalModel)
                           ? 'Apply & Restart'
                           : 'Apply & Start'}
-                    </motion.button>
+                    </button>
 
                     {/* Close */}
-                    <motion.button
-                      whileTap={{ scale: 0.88 }}
+                    <button
                       type="button"
                       onClick={() => setShowSettings(false)}
-                      className="p-1.5 rounded-md text-muted-foreground/30 hover:text-foreground/70 hover:bg-white/5 transition-all"
+                      aria-label="Close local model settings"
+                      className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent hover:border-border transition-colors cursor-pointer"
                     >
-                      <Check size={13} />
-                    </motion.button>
+                      <Check size={14} />
+                    </button>
                   </div>
                 </div>
 
@@ -678,17 +675,17 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                       {/* GPU / VRAM */}
                       <section>
                         <SectionLabel
-                          icon={<MemoryStick size={9} />}
+                          icon={<MemoryStick size={12} />}
                           label="GPU / VRAM"
                           color="text-foreground"
                         />
-                        <div className="mt-3 p-3.5 rounded-md bg-muted/20 border border-border space-y-2.5">
+                        <div className="mt-3 p-3.5 rounded-lg bg-muted/20 border border-border space-y-2.5">
                           <div className="flex items-center justify-between">
-                            <span className="text-[8px] font-bold text-muted-foreground uppercase tracking-wider">
+                            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                               GPU Offload Strategy
                             </span>
                             <span
-                              className={`text-[9px] font-black uppercase tracking-wider ${actualGpuColor}`}
+                              className={`text-[11px] font-bold uppercase tracking-wider ${actualGpuColor}`}
                             >
                               {actualGpuModeLabel}
                             </span>
@@ -697,15 +694,15 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                           {hardwareEst && (
                             <div className="mt-2.5 pt-2.5 border-t border-border/50">
                               <div className="flex justify-between items-center mb-1">
-                                <span className="text-[8px] font-semibold text-muted-foreground">
+                                <span className="text-[11px] font-medium text-muted-foreground">
                                   {isSharedMem ? 'GPU Memory (VRAM + Shared)' : 'VRAM Usage'} (
-                                  {hardwareEst.model_size_gb.toFixed(1)}GB Model | CTX:{' '}
+                                  {hardwareEst.model_size_gb.toFixed(1)}GB | CTX:{' '}
                                   {effectiveCtx === 0
                                     ? 'Auto'
                                     : `${Math.round(effectiveCtx / 1024)}K`}
                                   )
                                 </span>
-                                <span className="text-[9px] font-mono text-foreground">
+                                <span className="text-[11px] font-mono text-foreground">
                                   {Math.round(hardwareEst.estimated_vram_mb / 102.4) / 10} GB /{' '}
                                   {Math.round(
                                     (isSharedMem
@@ -751,10 +748,10 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                               {!hardwareEst.fully_gpu && (
                                 <>
                                   <div className="flex justify-between items-center mb-1 mt-2">
-                                    <span className="text-[8px] font-semibold text-muted-foreground">
+                                    <span className="text-[11px] font-medium text-muted-foreground">
                                       System RAM (Spillover)
                                     </span>
-                                    <span className="text-[9px] font-mono text-foreground">
+                                    <span className="text-[11px] font-mono text-foreground">
                                       {Math.round(hardwareEst.estimated_ram_mb / 102.4) / 10} GB
                                     </span>
                                   </div>
@@ -776,11 +773,11 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
 
                               {/* iGPU Warning Banner */}
                               {hardwareEst.is_igpu && (
-                                <div className="mt-2 px-2 py-1.5 rounded bg-amber-500/10 border border-amber-500/30 flex items-start gap-1.5">
-                                  <span className="text-amber-400 text-[9px] leading-none mt-0.5">
+                                <div className="mt-2 px-2.5 py-1.5 rounded bg-amber-500/10 border border-amber-500/30 flex items-start gap-1.5">
+                                  <span className="text-amber-400 text-xs leading-none mt-0.5">
                                     ⚠
                                   </span>
-                                  <p className="text-[8px] leading-tight text-amber-300/90">
+                                  <p className="text-[11px] leading-snug text-amber-300/90">
                                     Integrated GPU detected — context capped at 8192 tokens and GPU
                                     layers limited to 35% for system stability.
                                   </p>
@@ -788,21 +785,21 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                               )}
 
                               {/* Inference Mode Badge + GPU info */}
-                              <div className="mt-2 flex items-center justify-between gap-1">
-                                <div className="flex flex-col gap-0.5 text-[8px] font-medium text-muted-foreground">
+                              <div className="mt-2 flex items-center justify-between gap-2">
+                                <div className="flex flex-col gap-0.5 text-[11px] font-medium text-muted-foreground">
                                   <span>Detected GPU: {hardwareEst.gpu_name}</span>
-                                  <span className="text-[8px] text-muted-foreground/60 leading-tight">
+                                  <span className="text-[11px] text-muted-foreground/80 leading-tight">
                                     {hardwareEst.schedule_message || hardwareEst.message}
                                   </span>
                                 </div>
                                 {/* Mode pill */}
                                 <span
-                                  className={`shrink-0 text-[7px] font-bold px-1.5 py-0.5 rounded-full ${
+                                  className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                                     hardwareEst.fully_gpu
                                       ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                                       : hardwareEst.hybrid
                                         ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                                        : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
+                                        : 'bg-muted text-muted-foreground border border-border'
                                   }`}
                                 >
                                   {hardwareEst.fully_gpu
@@ -819,7 +816,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                                         ? 'Context was auto-reduced to fit VRAM'
                                         : 'Active server context window'
                                     }
-                                    className={`shrink-0 text-[7px] font-bold px-1.5 py-0.5 rounded-full ${
+                                    className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                                       liveServerCtx.capped
                                         ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                                         : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
@@ -845,9 +842,9 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                                   ) && (
                                     <span
                                       title={`MTP Acceleration Active: ${(serverStatus as any)?.draft_model_file || companionStatus?.draftModelFile || 'Multi-Token Prediction'}`}
-                                      className="inline-flex items-center gap-1 text-[7.5px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-sm"
+                                      className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-sm"
                                     >
-                                      <Zap size={8} className="text-emerald-400" />⚡ MTP Active
+                                      <Zap size={10} className="text-emerald-400" />MTP Active
                                       (5-Token Draft)
                                     </span>
                                   )}
@@ -856,10 +853,10 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                                   ) && (
                                     <span
                                       title={`Multimodal Projector Active: ${(serverStatus as any)?.mmproj_file || companionStatus?.mmprojFile || 'Vision Projector'}`}
-                                      className="inline-flex items-center gap-1 text-[7.5px] font-mono font-bold px-2 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30 shadow-sm"
+                                      className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30 shadow-sm"
                                     >
-                                      <Eye size={8} className="text-blue-400" />
-                                      👁️ Multimodal (mmproj) Active
+                                      <Eye size={10} className="text-blue-400" />
+                                      Multimodal (mmproj) Active
                                     </span>
                                   )}
                                 </div>
@@ -872,7 +869,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                       {/* Context & Memory */}
                       <section>
                         <SectionLabel
-                          icon={<Layers size={9} />}
+                          icon={<Layers size={11} />}
                           label="Context & Memory"
                           color="text-foreground"
                         />
@@ -902,7 +899,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                                 updateLocal('contextSize', targetVal);
                               }}
                             />
-                            <div className="mt-2.5 flex items-center justify-between text-[9px]">
+                            <div className="mt-2.5 flex items-center justify-between text-[11px]">
                               <span className="text-muted-foreground font-mono">
                                 Active Window:{' '}
                                 {localSettings.contextSize === 0
@@ -910,12 +907,12 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                                   : `${(localSettings.contextSize || 32768).toLocaleString()} tokens`}
                               </span>
                               {hardwareEst?.uses_shared_memory ? (
-                                <span className="font-mono font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                                  ⚡ SHARED GPU MEMORY
+                                <span className="font-mono font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                                  SHARED GPU MEMORY
                                 </span>
                               ) : (
-                                <span className="font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                                  ✅ FULL VRAM
+                                <span className="font-mono font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                                  FULL VRAM
                                 </span>
                               )}
                             </div>
@@ -924,8 +921,8 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                           {/* GPU Layers Offload */}
                           <div className="mt-4 pt-4 border-t border-border/50">
                             <div className="flex items-center justify-between mb-1.5">
-                              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                                <Zap size={10} className="text-amber-400" />
+                              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                <Zap size={11} className="text-amber-400" />
                                 GPU Layers Offload
                               </label>
                               <button
@@ -940,10 +937,10 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                                     updateLocal('gpuLayers', -1);
                                   }
                                 }}
-                                className={`text-[9px] font-mono px-2 py-0.5 rounded border transition-colors ${
+                                className={`text-[11px] font-mono px-2 py-0.5 rounded border transition-colors cursor-pointer ${
                                   isAutoLayers
                                     ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                                    : 'bg-zinc-900 text-muted-foreground border-border/60 hover:text-foreground'
+                                    : 'bg-card text-muted-foreground border-border hover:text-foreground'
                                 }`}
                               >
                                 {isAutoLayers ? 'Auto (VRAM-Fit)' : 'Manual Override'}
@@ -970,7 +967,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                                 updateLocal('gpuLayers', v);
                               }}
                             />
-                            <div className="mt-2 flex items-center justify-between text-[9px] font-mono">
+                            <div className="mt-2 flex items-center justify-between text-[11px] font-mono">
                               <span className="text-muted-foreground">
                                 Offload: {currentLayers} / {totalLayers} layers
                               </span>
@@ -1014,7 +1011,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                       {/* Sampling */}
                       <section>
                         <SectionLabel
-                          icon={<Thermometer size={9} />}
+                          icon={<Thermometer size={12} />}
                           label="Sampling"
                           color="text-foreground"
                         />
@@ -1034,7 +1031,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                           {/* Advanced Settings Toggle */}
                           <div className="flex items-center justify-between pt-2 border-t border-border/50">
                             <div>
-                              <p className="text-[10px] font-bold text-foreground">
+                              <p className="text-xs font-semibold text-foreground">
                                 Advanced Settings
                               </p>
                             </div>
@@ -1137,7 +1134,7 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                           {/* Optimizations */}
                           <section>
                             <SectionLabel
-                              icon={<Settings2 size={9} />}
+                              icon={<Settings2 size={12} />}
                               label="Optimizations"
                               color="text-foreground"
                             />
@@ -1145,10 +1142,10 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                               {/* Flash Attention */}
                               <div className="flex items-center justify-between">
                                 <div>
-                                  <p className="text-[10px] font-bold text-foreground">
+                                  <p className="text-xs font-semibold text-foreground">
                                     Flash Attention
                                   </p>
-                                  <p className="text-[9px] text-muted-foreground mt-0.5">
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">
                                     Saves VRAM on long contexts
                                   </p>
                                 </div>
@@ -1168,10 +1165,10 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                               {/* mlock */}
                               <div className="flex items-center justify-between pt-2 border-t border-border/50">
                                 <div>
-                                  <p className="text-[10px] font-bold text-foreground">
+                                  <p className="text-xs font-semibold text-foreground">
                                     Lock Memory (mlock)
                                   </p>
-                                  <p className="text-[9px] text-muted-foreground mt-0.5">
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">
                                     Prevents swapping to disk
                                   </p>
                                 </div>
@@ -1188,13 +1185,13 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
 
                               {/* KV Cache Quantization */}
                               <div className="pt-2 border-t border-border/50">
-                                <label className="text-[10px] font-bold text-foreground block mb-1.5">
+                                <label className="text-xs font-semibold text-foreground block mb-1.5">
                                   KV Cache Quantization
                                 </label>
                                 <select
                                   value={localSettings.kvCacheType || 'auto'}
                                   onChange={(e) => updateLocal('kvCacheType', e.target.value)}
-                                  className="w-full bg-muted/30 border border-border rounded-md text-[10px] px-2 py-1.5 text-foreground outline-none"
+                                  className="w-full bg-muted/30 border border-border rounded-md text-xs px-2 py-1.5 text-foreground outline-none"
                                 >
                                   <option value="auto">
                                     Auto (Match Model
@@ -1230,17 +1227,17 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                           {/* Advanced Orchestration */}
                           <section>
                             <SectionLabel
-                              icon={<Rocket size={9} />}
+                              icon={<Rocket size={12} />}
                               label="Advanced Orchestration"
                               color="text-foreground"
                             />
                             <div className="mt-3 space-y-4">
                               <div className="flex flex-col gap-2 pt-2">
                                 <div>
-                                  <p className="text-[10px] font-bold text-foreground">
+                                  <p className="text-xs font-semibold text-foreground">
                                     Multi-GPU Split Mode
                                   </p>
-                                  <p className="text-[9px] text-muted-foreground mt-0.5">
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">
                                     'row' (default) prevents GGML_ASSERT crashes on some backends.
                                   </p>
                                 </div>
@@ -1258,10 +1255,10 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
 
                               <div className="flex flex-col gap-2 pt-2 border-t border-border/50">
                                 <div>
-                                  <p className="text-[10px] font-bold text-foreground">
+                                  <p className="text-xs font-semibold text-foreground">
                                     Tensor Split (e.g. 3,2)
                                   </p>
-                                  <p className="text-[9px] text-muted-foreground mt-0.5">
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">
                                     Proportion of VRAM per GPU (comma separated). Leave empty for
                                     auto.
                                   </p>
@@ -1277,10 +1274,10 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
 
                               <div className="flex items-center justify-between pt-2 border-t border-border/50">
                                 <div>
-                                  <p className="text-[10px] font-bold text-foreground">
+                                  <p className="text-xs font-semibold text-foreground">
                                     Strict VRAM Enforcer
                                   </p>
-                                  <p className="text-[9px] text-muted-foreground mt-0.5">
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">
                                     Disable KV Cache Offload to prevent PCIe bottlenecks
                                   </p>
                                 </div>

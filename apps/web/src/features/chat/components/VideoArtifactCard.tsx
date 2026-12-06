@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Play, Pause, Volume2, VolumeX, Maximize, Download, Film, ExternalLink, ThumbsUp, ThumbsDown } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@src/shared/components/ui/sonner';
 import { useTokenUsage } from '@src/shared/context/TokenUsageContext';
 
 export interface VideoArtifactCardProps {
@@ -102,7 +102,7 @@ export const VideoArtifactCard: React.FC<VideoArtifactCardProps> = ({
   const formattedSource = source || 'Video Reference';
 
   return (
-    <div className="relative group rounded-2xl overflow-hidden border border-white/10 bg-slate-950/90 shadow-2xl my-3 max-w-2xl transition-all duration-300 hover:border-white/20">
+    <div className="relative group rounded-xl overflow-hidden border border-border bg-card shadow-lg my-3 max-w-2xl transition-colors duration-200 hover:border-border-strong">
       {/* Uncropped Video Viewport */}
       <div 
         className="w-full min-h-[240px] max-h-[580px] relative bg-black overflow-hidden cursor-pointer flex items-center justify-center"

@@ -363,7 +363,7 @@ pub struct HybridInferenceConfig {
 
 
 /// Check if a model file is an MTP (Multi-Token Prediction) companion head.
-/// MTP models (e.g. *-mtp.gguf, mtp-*.gguf, *.mtp.gguf, *.mtp) are auxiliary prediction
+/// MTP models (e.g. *-mtp.gguf, mtp-*.gguf, *.mtp.gguf, *.mtp, *eagle*, *dflash*) are auxiliary prediction
 /// modules trained alongside the parent model (such as DeepSeek-V3 and DeepSeek-R1)
 /// that predict consecutive future tokens simultaneously with high acceptance rate.
 pub fn is_mtp_model(path: &Path) -> bool {
@@ -389,130 +389,363 @@ pub fn is_mtp_model(path: &Path) -> bool {
         || stem.ends_with("_mtp")
         || stem.contains("-mtp-")
         || stem.contains("_mtp_")
+        || stem.contains(".mtp.")
+        || stem.contains("mtp")
+        || stem.contains("eagle")
+        || stem.contains("dflash")
+        || stem.contains("dspark")
         || filename.contains(".mtp.")
 }
 
-/// Look for an MTP (Multi-Token Prediction) companion model in the same directory as the main model.
-/// MTP companion models are auxiliary prediction heads that enable multi-token speculative
-/// decoding in llama-server using `--spec-type draft-mtp`.
+/// Detect the speculative decoding engine type based on model characteristics and filename.
+pub fn detect_speculative_type(path: &Path) -> &'static str {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if stem.contains("eagle") {
+        "draft-eagle3"
+    } else if stem.contains("dflash") {
+        "draft-dflash"
+    } else if stem.contains("dspark") {
+        "draft-dspark"
+    } else if is_mtp_model(path) {
+        "draft-mtp"
+    } else {
+        "draft-simple"
+    }
+}
+
+pub fn is_vision_projector_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    if !lower.ends_with(".gguf") {
+        return false;
+    }
+    if lower.contains("whisper") || lower.contains("audio") || lower.contains("imatrix") {
+        return false;
+    }
+    if lower.contains("mmproj") || lower.contains("projector") {
+        return true;
+    }
+    if lower.contains("vision_tower")
+        || lower.contains("vision-tower")
+        || lower.contains("vision_encoder")
+        || lower.contains("vision-encoder")
+        || lower.contains("image_encoder")
+        || lower.contains("image-encoder")
+        || lower.contains("image_adapter")
+        || lower.contains("image-adapter")
+        || lower.contains("resampler")
+        || lower.contains("siglip")
+        || lower.contains("clip-vision")
+        || lower.contains("clip_vision")
+        || lower.contains("clip-vit")
+        || lower.contains("clip_vit")
+    {
+        return true;
+    }
+    let stem = lower.trim_end_matches(".gguf");
+    if stem == "vit" || stem == "visual" || stem == "vision" || stem == "clip" {
+        return true;
+    }
+    let precision_suffixes = [
+        "-f16", "_f16", ".f16", "-f32", "_f32", ".f32", "-bf16", "_bf16", ".bf16",
+        "-fp16", "_fp16", ".fp16", "-fp32", "_fp32", ".fp32", "-q8_0", "_q8_0", ".q8_0",
+        "-q4_0", "_q4_0", ".q4_0", "-q4_k_m", "_q4_k_m", ".q4_k_m",
+    ];
+    for p in precision_suffixes {
+        if stem.ends_with(p) {
+            let base = &stem[..stem.len() - p.len()];
+            if base.ends_with("vision") || base.ends_with("visual") || base.ends_with("vit") || base.ends_with("clip") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn normalize_path_buf(p: &Path) -> PathBuf {
     let s = p.to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR);
     PathBuf::from(s)
 }
 
-pub fn find_mtp_model(main_model_path: &Path) -> Option<PathBuf> {
-    let dir = main_model_path.parent()?;
-    let dir_entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
-    let main_stem = main_model_path.file_stem()?.to_string_lossy().to_lowercase();
-    let dir_name = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let is_dedicated_folder = !dir_name.is_empty()
-        && dir_name != "models"
-        && dir_name != "unorganized"
-        && dir_name != "projectors"
-        && dir_name != "llm";
+fn collect_candidate_search_dirs(main_model_path: &Path, explicit_models_dir: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(parent) = main_model_path.parent() {
+        dirs.push(parent.to_path_buf());
+    }
+    if let Some(md) = explicit_models_dir {
+        dirs.push(md.to_path_buf());
+        dirs.push(md.join("projectors"));
+        dirs.push(md.join("drafts"));
+        dirs.push(md.join("mtp"));
+        dirs.push(md.join("speculative"));
+    } else {
+        // Walk ancestors to locate any "models" root
+        let mut curr = main_model_path.parent();
+        while let Some(p) = curr {
+            if p.file_name().map(|n| n.to_string_lossy().to_lowercase()) == Some("models".to_string()) {
+                dirs.push(p.to_path_buf());
+                dirs.push(p.join("projectors"));
+                dirs.push(p.join("drafts"));
+                dirs.push(p.join("mtp"));
+                dirs.push(p.join("speculative"));
+                break;
+            }
+            curr = p.parent();
+        }
+    }
+    dirs.retain(|d| d.exists() && d.is_dir());
+    dirs.sort();
+    dirs.dedup();
+    dirs
+}
 
+fn extract_repo_id_from_meta(path: &Path) -> Option<String> {
+    let meta_candidates = [
+        PathBuf::from(format!("{}.meta.json", path.display())),
+        path.with_extension("meta.json"),
+        path.with_extension("gguf.meta.json"),
+    ];
+    for mp in &meta_candidates {
+        if let Ok(content) = std::fs::read_to_string(mp) {
+            if let Ok(j) = serde_json::from_str::<serde_json::Value>(&content) {
+                if let Some(r) = j.get("repo_id").and_then(|v| v.as_str()) {
+                    return Some(r.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Look for an MTP (Multi-Token Prediction) companion model across model folders and models_dir.
+pub fn find_mtp_model(main_model_path: &Path) -> Option<PathBuf> {
+    find_mtp_model_ext(main_model_path, None)
+}
+
+/// Look for an MTP (Multi-Token Prediction) companion model with explicit models_dir search.
+pub fn find_mtp_model_ext(main_model_path: &Path, models_dir: Option<&Path>) -> Option<PathBuf> {
+    let search_dirs = collect_candidate_search_dirs(main_model_path, models_dir);
     let norm_main = normalize_path_buf(main_model_path);
+    let main_stem = main_model_path.file_stem()?.to_string_lossy().to_lowercase();
+    let main_repo_id = extract_repo_id_from_meta(main_model_path);
+
     let mut candidate_mtp = None;
 
-    for entry in &dir_entries {
-        let path = entry.path();
-        if normalize_path_buf(&path) == norm_main {
-            continue;
-        }
-        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-        if ext != "gguf" && ext != "mtp" {
-            continue;
-        }
-        if !is_mtp_model(&path) {
-            continue;
-        }
+    for dir in search_dirs {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd.flatten().collect::<Vec<_>>(),
+            Err(_) => continue,
+        };
 
-        let name = path.file_stem()?.to_string_lossy().to_lowercase();
-        // Clean MTP affixes to see if it matches the main model stem
-        let clean_mtp = name
-            .replace("mtp-", "")
-            .replace("mtp_", "")
-            .replace("-mtp", "")
-            .replace("_mtp", "")
-            .replace(".mtp", "");
+        let is_dedicated_folder = dir == main_model_path.parent().unwrap_or(&dir)
+            && dir.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default() != "models";
 
-        let clean_prefix: String = clean_mtp.chars().take(8).collect();
-        if main_stem.contains(&clean_mtp)
-            || (!clean_prefix.is_empty() && main_stem.contains(&clean_prefix))
-            || (!clean_mtp.is_empty() && clean_mtp.contains(&main_stem))
-            || (is_dedicated_folder && dir_name.contains(&clean_mtp))
-        {
-            return Some(path);
-        }
+        for entry in entries {
+            let path = entry.path();
+            if normalize_path_buf(&path) == norm_main {
+                continue;
+            }
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            if ext != "gguf" && ext != "mtp" {
+                continue;
+            }
+            if !is_mtp_model(&path) {
+                continue;
+            }
 
-        if candidate_mtp.is_none() && is_dedicated_folder {
-            candidate_mtp = Some(path);
+            // Check metadata repo_id match
+            if let (Some(ref m_repo), Some(ref c_repo)) = (&main_repo_id, &extract_repo_id_from_meta(&path)) {
+                if m_repo == c_repo || m_repo.to_lowercase() == c_repo.to_lowercase() {
+                    return Some(path);
+                }
+            }
+
+            let name = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+            let clean_mtp = name
+                .replace("mtp-", "")
+                .replace("mtp_", "")
+                .replace("-mtp", "")
+                .replace("_mtp", "")
+                .replace(".mtp", "")
+                .replace("-eagle3", "")
+                .replace("_eagle3", "")
+                .replace("-dflash", "")
+                .replace("_dflash", "");
+
+            let clean_prefix: String = clean_mtp.chars().take(8).collect();
+            if is_dedicated_folder {
+                return Some(path);
+            }
+            if main_stem.contains(&clean_mtp)
+                || (!clean_prefix.is_empty() && main_stem.contains(&clean_prefix))
+                || (!clean_mtp.is_empty() && clean_mtp.contains(&main_stem))
+            {
+                return Some(path);
+            }
+
+            if candidate_mtp.is_none() && is_dedicated_folder {
+                candidate_mtp = Some(path);
+            }
         }
     }
 
     candidate_mtp
 }
 
-/// Look for a standalone draft model in the same directory as the main model for speculative decoding.
-/// Draft models are named with a "draft-" prefix (e.g. "draft-qwen2.5-0.5b-Q4_K_M.gguf").
-/// Standalone draft models run via `--spec-type draft-simple`.
+/// Look for a standalone draft model across model folders and models_dir for speculative decoding.
 pub fn find_draft_model(main_model_path: &Path) -> Option<PathBuf> {
-    let dir = main_model_path.parent()?;
-    let dir_entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
-    let main_stem = main_model_path.file_stem()?.to_string_lossy().to_lowercase();
-    let dir_name = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let is_dedicated_folder = !dir_name.is_empty()
-        && dir_name != "models"
-        && dir_name != "unorganized"
-        && dir_name != "projectors"
-        && dir_name != "llm";
+    find_draft_model_ext(main_model_path, None)
+}
 
+/// Look for a standalone draft model with explicit models_dir search.
+pub fn find_draft_model_ext(main_model_path: &Path, models_dir: Option<&Path>) -> Option<PathBuf> {
+    let search_dirs = collect_candidate_search_dirs(main_model_path, models_dir);
     let norm_main = normalize_path_buf(main_model_path);
+    let main_stem = main_model_path.file_stem()?.to_string_lossy().to_lowercase();
+    let main_repo_id = extract_repo_id_from_meta(main_model_path);
+
     let mut candidate_draft = None;
 
-    for entry in &dir_entries {
-        let path = entry.path();
-        if normalize_path_buf(&path) == norm_main {
-            continue;
-        }
-        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-        if ext != "gguf" {
-            continue;
-        }
-        let name = path.file_stem()?.to_string_lossy().to_lowercase();
-        // Standalone draft model starts with draft- or has -draft in its stem, excluding MTP heads.
-        let is_draft = (name.starts_with("draft-")
-            || name.starts_with("draft_")
-            || name.contains("-draft")
-            || name.contains("_draft"))
-            && !is_mtp_model(&path);
+    for dir in search_dirs {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd.flatten().collect::<Vec<_>>(),
+            Err(_) => continue,
+        };
 
-        if !is_draft {
-            continue;
-        }
+        let is_dedicated_folder = dir == main_model_path.parent().unwrap_or(&dir)
+            && dir.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default() != "models";
 
-        // Clean draft affixes to see if it matches the main model stem
-        let clean_draft = name
-            .replace("draft-", "")
-            .replace("draft_", "")
-            .replace("-draft", "")
-            .replace("_draft", "");
+        for entry in entries {
+            let path = entry.path();
+            if normalize_path_buf(&path) == norm_main {
+                continue;
+            }
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            if ext != "gguf" {
+                continue;
+            }
+            let name = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+            let is_draft = (name.starts_with("draft-")
+                || name.starts_with("draft_")
+                || name.contains("-draft")
+                || name.contains("_draft")
+                || name.contains("0.5b")
+                || name.contains("1.5b")
+                || name.contains("1b"))
+                && !is_mtp_model(&path);
 
-        let clean_prefix: String = clean_draft.chars().take(8).collect();
-        if main_stem.contains(&clean_draft)
-            || (!clean_prefix.is_empty() && main_stem.contains(&clean_prefix))
-            || (!clean_draft.is_empty() && clean_draft.contains(&main_stem))
-            || (is_dedicated_folder && dir_name.contains(&clean_draft))
-        {
-            return Some(path);
-        }
+            if !is_draft {
+                continue;
+            }
 
-        if candidate_draft.is_none() && is_dedicated_folder {
-            candidate_draft = Some(path);
+            if let (Some(ref m_repo), Some(ref c_repo)) = (&main_repo_id, &extract_repo_id_from_meta(&path)) {
+                if m_repo == c_repo || m_repo.to_lowercase() == c_repo.to_lowercase() {
+                    return Some(path);
+                }
+            }
+
+            let clean_draft = name
+                .replace("draft-", "")
+                .replace("draft_", "")
+                .replace("-draft", "")
+                .replace("_draft", "");
+
+            let clean_prefix: String = clean_draft.chars().take(8).collect();
+            if is_dedicated_folder {
+                return Some(path);
+            }
+            if main_stem.contains(&clean_draft)
+                || (!clean_prefix.is_empty() && main_stem.contains(&clean_prefix))
+                || (!clean_draft.is_empty() && clean_draft.contains(&main_stem))
+            {
+                return Some(path);
+            }
+
+            if candidate_draft.is_none() && is_dedicated_folder {
+                candidate_draft = Some(path);
+            }
         }
     }
 
     candidate_draft
+}
+
+/// Find a matching vision projector (mmproj) companion file for the specified main model.
+pub fn find_vision_projector(main_model_path: &Path, models_dir: Option<&Path>) -> Option<PathBuf> {
+    let search_dirs = collect_candidate_search_dirs(main_model_path, models_dir);
+    let norm_main = normalize_path_buf(main_model_path);
+    let main_stem = main_model_path.file_stem()?.to_string_lossy().to_lowercase();
+    let main_repo_id = extract_repo_id_from_meta(main_model_path);
+
+    let mut matches = Vec::new();
+
+    for dir in search_dirs {
+        let is_dedicated = dir == main_model_path.parent().unwrap_or(&dir)
+            && dir.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default() != "models";
+
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd.flatten().collect::<Vec<_>>(),
+            Err(_) => continue,
+        };
+
+        for entry in entries {
+            let path = entry.path();
+            if normalize_path_buf(&path) == norm_main {
+                continue;
+            }
+            let filename = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            if !is_vision_projector_name(&filename) {
+                continue;
+            }
+
+            let size = path.metadata().map(|m| m.len()).unwrap_or(u64::MAX);
+
+            // 1. Peer file in dedicated folder -> immediate highest score
+            if is_dedicated {
+                matches.push((1000u32, size, path.clone()));
+                continue;
+            }
+
+            // 2. Metadata repo_id match
+            if let (Some(ref m_repo), Some(ref c_repo)) = (&main_repo_id, &extract_repo_id_from_meta(&path)) {
+                if m_repo.to_lowercase() == c_repo.to_lowercase() {
+                    matches.push((900u32, size, path.clone()));
+                    continue;
+                }
+            }
+
+            // 3. Family keyword matching
+            let fn_lower = filename.to_lowercase();
+            let mut score = 0u32;
+            let families = [
+                ("qwen2.5-vl", 500), ("qwen2_5_vl", 500), ("qwen2-vl", 450), ("qwen-vl", 400),
+                ("llava", 400), ("gemma", 400), ("minicpm", 400), ("pixtral", 400),
+                ("internvl", 400), ("cogvlm", 400), ("moondream", 400), ("granite-vision", 400),
+            ];
+            for (fam, points) in families {
+                if main_stem.contains(fam) && fn_lower.contains(fam) {
+                    score += points;
+                }
+            }
+
+            if score > 0 {
+                matches.push((score, size, path.clone()));
+            } else if dir.file_name().map(|n| n.to_string_lossy()) == Some("projectors".into()) {
+                // Fallback: candidate in projectors folder
+                matches.push((100u32, size, path.clone()));
+            }
+        }
+    }
+
+    if matches.is_empty() {
+        return None;
+    }
+
+    // Sort by score descending, then by file size ascending (prefer quantized BF16/Q8 over unquantized F32)
+    matches.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    matches.into_iter().next().map(|(_, _, p)| p)
 }
 
 /// Compute a capacity-aware GPU layer count and context size for a model launch.
@@ -556,8 +789,8 @@ pub fn compute_ngl_decision(hw: &HardwareSnapshot, meta: Option<&GgufMetadata>, 
         }
     } else {
         // Auto (ctx_size == 0):
-        // Dynamically find the highest viable context size
-        let max_ctx = model_max_ctx.unwrap_or(32768);
+        // Dynamically find the highest viable context size that fits within dedicated physical VRAM first
+        let max_ctx = model_max_ctx.unwrap_or(8192).min(32768);
         let mut candidates = Vec::new();
         let mut cur = max_ctx;
         while cur >= 512 {
@@ -566,11 +799,24 @@ pub fn compute_ngl_decision(hw: &HardwareSnapshot, meta: Option<&GgufMetadata>, 
         }
 
         let mut best_ctx = 512;
-        for &c in &candidates {
-            let req = vram_for_ngl(model_size_gb, meta, total_layers, total_layers, c);
-            if req <= gpu_budget || !hw.has_dedicated_gpu {
-                best_ctx = c;
-                break;
+        // Pass 1: Try to fit within dedicated physical VRAM for zero PCIe memory paging
+        if hw.has_dedicated_gpu {
+            for &c in &candidates {
+                let req = vram_for_ngl(model_size_gb, meta, total_layers, total_layers, c);
+                if req <= dedicated_avail {
+                    best_ctx = c;
+                    break;
+                }
+            }
+        }
+        // Pass 2: Fall back to general GPU budget (dedicated + shared) if Pass 1 found nothing larger than 512
+        if best_ctx <= 512 {
+            for &c in &candidates {
+                let req = vram_for_ngl(model_size_gb, meta, total_layers, total_layers, c);
+                if req <= gpu_budget || !hw.has_dedicated_gpu {
+                    best_ctx = c;
+                    break;
+                }
             }
         }
         best_ctx
@@ -736,18 +982,26 @@ pub fn derive_matching_kv_cache_type(
         }
     };
 
-    // Low-VRAM KV Cache Guardrail:
-    // If dedicated VRAM <= 6144 MB (e.g. 4GB GTX 1650 or 6GB RTX 2060):
-    // Never allow f16/f32/bf16 KV cache to run on low-VRAM GPUs (consuming ~4.3GB alone at 32k context).
+    // Dynamic KV Cache Memory Guardrail:
+    // Dynamically scales KV cache quantization based on the ratio between the required KV memory
+    // and available device memory headroom (allocating ~20% of device memory to KV cache),
+    // eliminating all hardcoded VRAM and RAM constants.
     if let Some(vram) = vram_mb {
-        if vram <= 4096 {
-            // Very low VRAM (<= 4GB): clamp everything above q4_0 to q4_0
-            if raw_type == "f16" || raw_type == "f32" || raw_type == "bf16" || raw_type == "q8_0" || raw_type == "q8_1" || raw_type == "q5_0" || raw_type == "q5_1" {
-                return "q4_0".to_string();
+        let kv_budget_mb = (vram / 5).max(128);
+        let ctx = meta.and_then(|m| m.context_length).unwrap_or(8192);
+        let estimated_f16_kv_mb = (ctx as u64 * 128) / 1024;
+        let estimated_q8_kv_mb = estimated_f16_kv_mb / 2;
+
+        if raw_type == "f16" || raw_type == "f32" || raw_type == "bf16" {
+            if estimated_f16_kv_mb > kv_budget_mb {
+                if estimated_q8_kv_mb <= kv_budget_mb {
+                    return "q8_0".to_string();
+                } else {
+                    return "q4_0".to_string();
+                }
             }
-        } else if vram <= 6144 {
-            // Low VRAM (<= 6GB): clamp unquantized f16/f32 to q4_0
-            if raw_type == "f16" || raw_type == "f32" || raw_type == "bf16" {
+        } else if raw_type == "q8_0" || raw_type == "q8_1" {
+            if estimated_q8_kv_mb > kv_budget_mb {
                 return "q4_0".to_string();
             }
         }
@@ -787,12 +1041,8 @@ pub fn compute_gpu_inference_config(
     // Optimal batch size for interactive desktop chat: 512 to 2048 tokens.
     // Clamping batch_size prevents multi-gigabyte ggml compute graph buffer allocations in host memory.
     let batch_size = (ngl_decision.effective_context_size / 2).clamp(512, 2048);
-    // Physical compute chunk (ubatch): 512 default; 256 when utilizing shared GPU memory to prevent PCIe bus saturation and RAM paging spikes.
-    let ubatch_size = if ngl_decision.uses_shared_memory {
-        (batch_size / 4).clamp(128, 256)
-    } else {
-        (batch_size / 4).clamp(128, 512)
-    };
+    // Physical compute chunk (ubatch): optimal 256 to 512 tokens per compute kernel chunk.
+    let ubatch_size = (batch_size / 2).clamp(256, 512);
 
     // Generation threads match physical CPU cores for maximum decode throughput without contention
     let threads_gen = hw.cpu_physical_cores.max(1);
@@ -1058,6 +1308,37 @@ mod tests {
     }
 
     #[test]
+    fn test_find_vision_projector_and_speculative_types() {
+        let unique_id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!("nyx_vision_test_{}", unique_id));
+        let models_dir = temp_dir.join("models");
+        let dedicated_folder = models_dir.join("qwen2.5-vl-7b");
+        std::fs::create_dir_all(&dedicated_folder).unwrap();
+
+        let main_model = dedicated_folder.join("qwen2.5-vl-7b-instruct-q4_k_m.gguf");
+        let mmproj_model = dedicated_folder.join("mmproj-qwen2.5-vl-7b-f16.gguf");
+        let eagle_model = dedicated_folder.join("qwen2.5-vl-7b-eagle3.gguf");
+
+        std::fs::write(&main_model, b"model_data").unwrap();
+        std::fs::write(&mmproj_model, b"vision_data").unwrap();
+        std::fs::write(&eagle_model, b"eagle_data").unwrap();
+
+        let found_proj = find_vision_projector(&main_model, Some(&models_dir));
+        assert_eq!(found_proj, Some(mmproj_model));
+
+        let found_mtp = find_mtp_model_ext(&main_model, Some(&models_dir));
+        assert_eq!(found_mtp.as_ref(), Some(&eagle_model));
+
+        let spec_type = detect_speculative_type(&eagle_model);
+        assert_eq!(spec_type, "draft-eagle3");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
     fn test_derive_matching_kv_cache_type() {
         assert_eq!(derive_matching_kv_cache_type("Qwen3.5-9B-Q4_K_M.gguf", None, None), "q4_0");
         assert_eq!(derive_matching_kv_cache_type("gemma-4-12B-it-qat-UD-Q4_K_XL.gguf", None, None), "q4_0");
@@ -1078,14 +1359,16 @@ mod tests {
         // Unlabeled model without metadata defaults to optimal q4_0
         assert_eq!(derive_matching_kv_cache_type("unknown-model", None, None), "q4_0");
 
-        // Low-VRAM KV Cache Guardrail tests:
-        // Clamps FP16/FP32 to q4_0 on GPUs <= 6144MB VRAM
-        assert_eq!(derive_matching_kv_cache_type("Ornith-1.5-9B.BF16.gguf", None, Some(4096)), "q4_0");
-        assert_eq!(derive_matching_kv_cache_type("Ornith-1.5-9B.BF16.gguf", None, Some(6144)), "q4_0");
-        // Preserves f16 on high-VRAM GPUs (> 6144MB)
+        // Dynamic KV Cache Guardrail tests:
+        // Automatically quantizes unquantized FP16/FP32 when KV cache footprint exceeds dynamic memory budget
+        let mut meta_32k = GgufMetadata::default();
+        meta_32k.context_length = Some(32768);
+        assert_eq!(derive_matching_kv_cache_type("Ornith-1.5-9B.BF16.gguf", Some(&meta_32k), Some(4096)), "q4_0");
+        assert_eq!(derive_matching_kv_cache_type("Ornith-1.5-9B.BF16.gguf", None, Some(4096)), "q8_0");
+        // Preserves f16 when device memory budget accommodates the KV cache
         assert_eq!(derive_matching_kv_cache_type("Ornith-1.5-9B.BF16.gguf", None, Some(8192)), "f16");
-        // On very low VRAM (<= 4096MB), clamps q8_0 to q4_0 to maximize headroom
-        assert_eq!(derive_matching_kv_cache_type("model-Q8_0.gguf", None, Some(4096)), "q4_0");
+        // Dynamically clamps q8_0 to q4_0 when device memory is tightly constrained relative to KV size
+        assert_eq!(derive_matching_kv_cache_type("model-Q8_0.gguf", None, Some(2048)), "q4_0");
     }
 
     #[test]

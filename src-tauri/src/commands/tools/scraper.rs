@@ -22,7 +22,7 @@ pub async fn fetch_page_content(url: &str, max_chars: usize) -> Option<String> {
     }
 
     if let Some(cached) = PAGE_CACHE.get(url) {
-        if cached.timestamp.elapsed().as_secs() < 1800 {
+        if cached.timestamp.elapsed().as_secs() < 10 {
             let limit = if max_chars == 0 { 500_000 } else { max_chars };
             return Some(cached.content.chars().take(limit).collect());
         } else {
@@ -32,12 +32,20 @@ pub async fn fetch_page_content(url: &str, max_chars: usize) -> Option<String> {
     }
 
     let resp = match tokio::time::timeout(
-        Duration::from_millis(5000),
+        Duration::from_millis(7000),
         HTTP_CLIENT
             .get(url)
-            .header("Accept", "text/html,application/xhtml+xml")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
             .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Sec-Ch-Ua", "\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"")
+            .header("Sec-Ch-Ua-Mobile", "?0")
+            .header("Sec-Ch-Ua-Platform", "\"Windows\"")
+            .header("Sec-Fetch-Dest", "document")
+            .header("Sec-Fetch-Mode", "navigate")
+            .header("Sec-Fetch-Site", "none")
+            .header("Sec-Fetch-User", "?1")
+            .header("Upgrade-Insecure-Requests", "1")
             .send(),
     )
     .await
@@ -147,13 +155,15 @@ pub fn extract_clean_text(html: &str, base_url: &str) -> String {
     ];
 
     let mut target_element = document.root_element();
+    let mut best_text_len: usize = 0;
+
     for sel_str in &main_selectors {
         if let Ok(selector) = scraper::Selector::parse(sel_str) {
-            if let Some(el) = document.select(&selector).next() {
+            for el in document.select(&selector) {
                 let el_text_len: usize = el.text().map(|t| t.len()).sum();
-                if el_text_len > 200 {
+                if el_text_len > best_text_len && el_text_len > 250 {
+                    best_text_len = el_text_len;
                     target_element = el;
-                    break;
                 }
             }
         }
@@ -189,25 +199,31 @@ fn is_noise_element(el: &ElementRef) -> bool {
     let tag = el.value().name();
 
     let noise_tags = [
-        "script", "style", "noscript", "svg", "nav", "header", "footer",
-        "aside", "form", "iframe", "head", "dialog", "template", "menu", "button"
+        "script", "style", "noscript", "svg", "nav", "footer",
+        "aside", "form", "iframe", "head", "dialog", "template",
+        "button", "canvas", "select", "option", "textarea"
     ];
     if noise_tags.contains(&tag) {
         return true;
+    }
+
+    // Page-level header tag (<header>): only ignore if it's the site banner/nav, not inside article/main
+    if tag == "header" {
+        let is_article_header = el.value().attr("class").map(|c| c.contains("article") || c.contains("post") || c.contains("entry")).unwrap_or(false);
+        if !is_article_header {
+            return true;
+        }
     }
 
     let attr_check = |attr_val: Option<&str>| -> bool {
         if let Some(val) = attr_val {
             let lower = val.to_lowercase();
             let keywords = [
-                "nav", "navbar", "footer", "header", "sidebar", "banner",
-                "cookie", "popup", "consent", "social", "share",
-                "comments", "disqus", "modal", "overlay", "widget", "menu",
-                "ad-", "adsense", "advertisement", "advert", "adslot",
-                "ad_unit", "ad-unit", "ad-container", "ad-wrapper",
-                "adsbygoogle", "adsystem", "ad_label", "dfp-", "gpt-ad",
-                "prebid", "taboola", "outbrain", "revcontent", "sponsored",
-                "promo", "promoted",
+                "cookie", "popup", "consent", "social-share", "share-buttons",
+                "disqus", "modal-backdrop", "advertisement", "ad-container", "ad-wrapper",
+                "adsbygoogle", "adsystem", "dfp-", "gpt-ad", "taboola", "outbrain",
+                "revcontent", "sponsored-content", "sidebar", "newsletter-signup",
+                "email-subscribe", "paywall-prompt", "author-bio-social"
             ];
             for kw in &keywords {
                 if lower.contains(kw) {
@@ -226,6 +242,40 @@ fn is_noise_element(el: &ElementRef) -> bool {
     }
 
     false
+}
+
+fn extract_code_lang(element: &ElementRef) -> Option<String> {
+    let check_class = |class_str: &str| -> Option<String> {
+        for part in class_str.split_whitespace() {
+            let lower = part.to_lowercase();
+            if let Some(rest) = lower.strip_prefix("language-").or_else(|| lower.strip_prefix("lang-")) {
+                if !rest.is_empty() && rest.len() < 20 {
+                    return Some(rest.to_string());
+                }
+            }
+        }
+        None
+    };
+
+    if let Some(c) = element.value().attr("class") {
+        if let Some(lang) = check_class(c) {
+            return Some(lang);
+        }
+    }
+
+    for child in element.children() {
+        if let Some(child_el) = ElementRef::wrap(child) {
+            if child_el.value().name() == "code" {
+                if let Some(c) = child_el.value().attr("class") {
+                    if let Some(lang) = check_class(c) {
+                        return Some(lang);
+                    }
+                }
+            }
+        }
+    }
+
+    None
 }
 
 fn walk_and_clean_node(
@@ -250,16 +300,43 @@ fn walk_and_clean_node(
         "br" => out.push('\n'),
         "li" => out.push_str("\n- "),
         "blockquote" => out.push_str("\n\n> "),
-        "pre" | "code" => {
-            if tag == "pre" {
-                out.push_str("\n\n```\n");
-            } else if !out.ends_with("```\n") && !out.ends_with('`') {
+        "pre" => {
+            let lang = extract_code_lang(&element).unwrap_or_default();
+            out.push_str(&format!("\n\n```{}\n", lang));
+        }
+        "code" => {
+            if !out.ends_with("```\n") && !out.ends_with('`') {
                 out.push('`');
             }
         }
-        "tr" => out.push('\n'),
+        "strong" | "b" => out.push_str("**"),
+        "em" | "i" => out.push('*'),
+        "table" => out.push_str("\n\n"),
+        "tr" => out.push_str("\n| "),
         "td" | "th" => out.push_str(" | "),
         "hr" => out.push_str("\n\n---\n\n"),
+        "a" => {
+            // Check if link has a valid target href
+            if let Some(href) = element.value().attr("href") {
+                let clean_href = href.trim();
+                if !clean_href.starts_with('#') && !clean_href.starts_with("javascript:") {
+                    let abs_url = if clean_href.starts_with("http") {
+                        Some(clean_href.to_string())
+                    } else if let Some(base) = base_url {
+                        base.join(clean_href).ok().map(|u| u.to_string())
+                    } else {
+                        None
+                    };
+                    if let Some(u) = abs_url {
+                        let link_text = element.text().collect::<Vec<_>>().join(" ").trim().to_string();
+                        if !link_text.is_empty() && link_text.len() < 120 {
+                            out.push_str(&format!(" [{}]({}) ", link_text, u));
+                            return; // Children already processed as link text
+                        }
+                    }
+                }
+            }
+        }
         "img" => {
             if let Some(src) = element.value().attr("src") {
                 let alt = element.value().attr("alt").unwrap_or("Web Image");
@@ -302,6 +379,10 @@ fn walk_and_clean_node(
                 out.push('`');
             }
         }
+        "strong" | "b" => out.push_str("**"),
+        "em" | "i" => out.push('*'),
+        "tr" => out.push_str(" |"),
+        "table" => out.push_str("\n\n"),
         _ => {}
     }
 }

@@ -46,15 +46,15 @@ export const MessageHeader: React.FC<MessageHeaderProps> = memo(
 
     const stateColor =
       msg.status === 'error'
-        ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]'
+        ? 'bg-destructive'
         : isStreaming && isLast
-          ? 'bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.5)]'
-          : 'bg-violet-400 dark:bg-violet-500 shadow-[0_0_8px_rgba(167,139,250,0.5)]';
+          ? 'bg-emerald-400 animate-pulse'
+          : 'bg-muted-foreground/60';
 
     return (
       <div className="flex items-center gap-2 mb-1.5 select-none">
         <div className={`w-1.5 h-1.5 rounded-full ${stateColor}`} />
-        <span className="text-[9px] font-mono font-bold text-muted-foreground uppercase tracking-wider">
+        <span className="text-[11px] font-mono font-medium text-muted-foreground">
           {displayName}
         </span>
       </div>

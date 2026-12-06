@@ -51,7 +51,7 @@ describe('Local Models & Companion Files Filtering', () => {
   });
 
   it('correctly derives capabilities from metadata without hardcoding or overwriting', async () => {
-    const { useModelStore } = await import('../core/stores/useModelStore');
+    const { useModelStore } = await import('@src/stores/useModelStore');
     const { getModelCapabilities } = await import('../infrastructure/utils/provider');
 
     // Simulate an omni-modal model (like Gemma 4 with vision, audio, tools, and reasoning)

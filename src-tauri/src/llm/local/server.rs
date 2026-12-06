@@ -56,7 +56,14 @@ pub static SERVER_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::Atomic
 pub const SERVER_HOST: &str = "127.0.0.1";
 
 pub fn find_free_port() -> u16 {
-    for port in 8080..8100 {
+    // Attempt to bind to primary port 8080 first with brief retries to allow TIME_WAIT sockets to clear after stops
+    for _ in 0..5 {
+        if std::net::TcpListener::bind(("127.0.0.1", 8080)).is_ok() {
+            return 8080;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    for port in 8081..8100 {
         if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }
@@ -125,6 +132,11 @@ pub struct LlamaServerConfig {
 impl LlamaServerConfig {
     fn build_args(&self) -> Vec<String> {
         let actual_ubatch = self.ubatch_size.min(self.batch_size);
+        let ngl_arg = if self.ngl >= 999 {
+            "999".to_string()
+        } else {
+            self.ngl.to_string()
+        };
         let mut args = vec![
             "-m".into(),            self.model_path.to_string_lossy().into_owned(),
             "-c".into(),            self.context_size.to_string(),
@@ -132,7 +144,7 @@ impl LlamaServerConfig {
             "--ubatch-size".into(), actual_ubatch.to_string(),
             "--port".into(),   self.port.to_string(),
             "--host".into(),   SERVER_HOST.to_string(),
-            "-ngl".into(), self.ngl.to_string(),
+            "-ngl".into(), ngl_arg,
         ];
 
         if self.cpu_threads > 0 {
@@ -142,12 +154,6 @@ impl LlamaServerConfig {
         if self.threads_batch > 0 {
             args.extend(["-tb".into(), self.threads_batch.to_string()]);
         }
-
-        // Disable CPU busy-wait spin polling in GGML threadpool (llama.cpp default is 50).
-        // Polling level 0 tells worker threads to sleep on condition variables/futexes when idle
-        // instead of burning 100% CPU spinning on all cores.
-        args.extend(["--poll".into(), "0".into()]);
-        args.extend(["--poll-batch".into(), "0".into()]);
 
         if let Some(mmproj) = &self.mmproj_path {
             args.extend(["--mmproj".into(), mmproj.to_string_lossy().into_owned()]);
@@ -193,64 +199,50 @@ impl LlamaServerConfig {
         }
 
         if let Some(ref draft) = self.draft_model_path {
-            let is_mtp = self.spec_type.as_deref() == Some("draft-mtp")
-                || crate::llm::local::scheduler::is_mtp_model(draft);
             let spec_type_str = self.spec_type.clone().unwrap_or_else(|| {
-                if is_mtp {
-                    "draft-mtp".into()
-                } else {
-                    "draft-simple".into()
-                }
+                crate::llm::local::scheduler::detect_speculative_type(draft).to_string()
             });
 
             args.extend([
                 "--spec-type".into(),
-                spec_type_str,
+                spec_type_str.clone(),
                 "-md".into(),
                 draft.to_string_lossy().into_owned(),
             ]);
 
-            // Multi-Token Prediction (MTP) companion heads:
-            // When dedicated VRAM headroom exists, ngl_draft is Some(total_layers); when headroom is tight or unspecified,
-            // default to 0 so MTP runs on CPU in system RAM to prevent CUDA OOM.
-            let ngld_val = self.ngl_draft.unwrap_or(if is_mtp {
-                0
-            } else {
-                self.ngl
-            });
+            // Multi-Token Prediction (MTP) companion heads and draft models:
+            // Offloaded 100% to the dedicated GPU matching main model layer offload (self.ngl).
+            let ngld_val = self.ngl_draft.unwrap_or(self.ngl);
+            let ngld_str = if ngld_val >= 999 { "999".to_string() } else { ngld_val.to_string() };
 
-            if is_mtp {
-                // Multi-token prediction (MTP) heads: draft up to 5 consecutive tokens for accelerated generation.
+            if spec_type_str == "draft-mtp" {
+                // Multi-token prediction (MTP) heads: draft 1-2 consecutive tokens for maximum acceptance rate.
                 let draft_min = self.spec_draft_min.unwrap_or(1);
-                let draft_max = self.spec_draft_max.unwrap_or(5);
+                let draft_max = self.spec_draft_max.unwrap_or(2);
                 args.extend([
                     "--spec-draft-n-min".into(),
                     draft_min.to_string(),
                     "--spec-draft-n-max".into(),
                     draft_max.to_string(),
                     "-ngld".into(),
-                    ngld_val.to_string(),
+                    ngld_str,
                 ]);
             } else {
-                // Standalone draft model (e.g. 0.5B/1B draft)
-                let draft_min = self.spec_draft_min.unwrap_or(5);
-                let draft_max = self.spec_draft_max.unwrap_or(16);
+                // Standalone draft models (e.g. 0.5B/1B draft) or Eagle3/DFlash heads:
+                // Optimal drafting horizon is 1-4 tokens for peak token/s throughput.
+                let draft_min = self.spec_draft_min.unwrap_or(1);
+                let draft_max = self.spec_draft_max.unwrap_or(4);
                 args.extend([
                     "--spec-draft-n-min".into(),
                     draft_min.to_string(),
                     "--spec-draft-n-max".into(),
                     draft_max.to_string(),
                     "-ngld".into(),
-                    ngld_val.to_string(),
+                    ngld_str,
                 ]);
             }
 
-            args.extend([
-                "--spec-draft-poll".into(), "0".into(),
-                "--spec-draft-poll-batch".into(), "0".into(),
-            ]);
-
-            if ngld_val > 0 && !is_mtp {
+            if ngld_val > 0 {
                 if let Some(ref dev) = self.device_id {
                     if !dev.is_empty() {
                         args.extend(["--spec-draft-device".into(), dev.clone()]);
@@ -269,6 +261,13 @@ impl LlamaServerConfig {
             if !sm.is_empty() {
                 args.extend(["--split-mode".into(), sm.clone()]);
             }
+        } else if self.device_id.as_deref() == Some("CUDA0") {
+            args.extend(["--split-mode".into(), "none".into()]);
+        }
+
+        if self.device_id.as_deref() == Some("CUDA0") || self.ngl >= 999 {
+            args.extend(["--fit".into(), "off".into()]);
+            args.push("--op-offload".into());
         }
 
         if let Some(ref ts) = self.tensor_split {
@@ -342,19 +341,109 @@ impl LlamaServerConfig {
 // § 5 — LLAMA MANAGER
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub fn trim_process_working_set(_pid: u32) {
-    // Intentionally no-op: K32EmptyWorkingSet unpages active mmap weight tensors and pinned CUDA buffers,
-    // causing hard page faults, PCIe bus thrashing, and severe UI stutter.
+#[cfg(target_os = "windows")]
+pub fn trim_process_working_set(pid: u32) {
+    type HANDLE = *mut std::ffi::c_void;
+    type BOOL = i32;
+    type DWORD = u32;
+
+    const PROCESS_QUERY_INFORMATION: DWORD = 0x0400;
+    const PROCESS_SET_QUOTA: DWORD = 0x0100;
+
+    extern "system" {
+        fn OpenProcess(dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwProcessId: DWORD) -> HANDLE;
+        fn CloseHandle(hObject: HANDLE) -> BOOL;
+        fn SetProcessWorkingSetSize(hProcess: HANDLE, dwMinimumWorkingSetSize: usize, dwMaximumWorkingSetSize: usize) -> BOOL;
+        fn K32EmptyWorkingSet(hProcess: HANDLE) -> BOOL;
+    }
+
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, 0, pid);
+        if !handle.is_null() {
+            let _ = SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX);
+            let _ = K32EmptyWorkingSet(handle);
+            let _ = CloseHandle(handle);
+            tracing::info!("[LlamaManager] Trimmed host RAM working set for PID {}", pid);
+        }
+    }
 }
 
+#[cfg(not(target_os = "windows"))]
+pub fn trim_process_working_set(_pid: u32) {}
+
+#[cfg(target_os = "windows")]
 pub fn trim_current_process_working_set() {
-    // Intentionally no-op: K32EmptyWorkingSet unpages active mmap weight tensors and pinned CUDA buffers,
-    // causing hard page faults, PCIe bus thrashing, and severe UI stutter.
+    type HANDLE = *mut std::ffi::c_void;
+    type BOOL = i32;
+    type DWORD = u32;
+
+    const PROCESS_QUERY_INFORMATION: DWORD = 0x0400;
+    const PROCESS_SET_QUOTA: DWORD = 0x0100;
+
+    extern "system" {
+        fn GetCurrentProcess() -> HANDLE;
+        fn OpenProcess(dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwProcessId: DWORD) -> HANDLE;
+        fn CloseHandle(hObject: HANDLE) -> BOOL;
+        fn SetProcessWorkingSetSize(hProcess: HANDLE, dwMinimumWorkingSetSize: usize, dwMaximumWorkingSetSize: usize) -> BOOL;
+        fn K32EmptyWorkingSet(hProcess: HANDLE) -> BOOL;
+    }
+
+    unsafe {
+        let handle = GetCurrentProcess();
+        if !handle.is_null() {
+            let _ = SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX);
+            let _ = K32EmptyWorkingSet(handle);
+            tracing::info!("[LlamaManager] Trimmed host process (nyx.exe) working set");
+        }
+    }
+
+    // Also trim child WebView2 processes to free unneeded browser renderer page cache
+    let my_pid = std::process::id();
+    let sys = sysinfo::System::new_with_specifics(
+        sysinfo::RefreshKind::new().with_processes(sysinfo::ProcessRefreshKind::everything())
+    );
+    for (pid, proc) in sys.processes() {
+        let is_child = proc.parent().map(|p| p.as_u32() == my_pid).unwrap_or(false);
+        if is_child {
+            unsafe {
+                let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, 0, pid.as_u32());
+                if !handle.is_null() {
+                    let _ = SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX);
+                    let _ = K32EmptyWorkingSet(handle);
+                    let _ = CloseHandle(handle);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn trim_current_process_working_set() {}
+
+/// RAII guard for active inference requests.
+/// Increments active requests count on creation and decrements on drop,
+/// ensuring that the server inactivity watchdog NEVER unloads or terminates
+/// llama-server while generation, reasoning, or prompt prefill is in flight.
+pub struct LlamaRequestGuard {
+    active_requests: Arc<std::sync::atomic::AtomicUsize>,
+    last_activity: Arc<AtomicU64>,
+}
+
+impl Drop for LlamaRequestGuard {
+    fn drop(&mut self) {
+        self.active_requests.fetch_sub(1, Ordering::SeqCst);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.last_activity.store(now, Ordering::Relaxed);
+    }
 }
 
 pub struct LlamaManager {
     process: Arc<Mutex<Option<Child>>>,
     last_activity: Arc<AtomicU64>,
+    active_requests: Arc<std::sync::atomic::AtomicUsize>,
     keep_alive_secs: Arc<AtomicU64>,
     app_handle: Arc<std::sync::Mutex<Option<tauri::AppHandle>>>,
 }
@@ -368,7 +457,8 @@ impl LlamaManager {
         Self {
             process: Arc::new(Mutex::new(None)),
             last_activity: Arc::new(AtomicU64::new(now)),
-            keep_alive_secs: Arc::new(AtomicU64::new(300)), // Default 5 minutes (300 seconds)
+            active_requests: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            keep_alive_secs: Arc::new(AtomicU64::new(0)), // Default 0 (keep loaded indefinitely unless configured)
             app_handle: Arc::new(std::sync::Mutex::new(None)),
         }
     }
@@ -380,6 +470,21 @@ impl LlamaManager {
             .map(|d| d.as_secs())
             .unwrap_or(0);
         self.last_activity.store(now, Ordering::Relaxed);
+    }
+
+    /// Mark the start of an inference request with an RAII guard that decrements upon completion.
+    pub fn begin_request(&self) -> LlamaRequestGuard {
+        self.active_requests.fetch_add(1, Ordering::SeqCst);
+        self.touch();
+        LlamaRequestGuard {
+            active_requests: Arc::clone(&self.active_requests),
+            last_activity: Arc::clone(&self.last_activity),
+        }
+    }
+
+    /// Current number of active inference requests in flight.
+    pub fn active_requests_count(&self) -> usize {
+        self.active_requests.load(Ordering::Relaxed)
     }
 
     /// Set keep-alive duration in seconds (0 = disabled).
@@ -402,14 +507,13 @@ impl LlamaManager {
     fn spawn_inactivity_watchdog(&self, active_pid: Option<u32>) {
         let weak_process = Arc::downgrade(&self.process);
         let last_activity_clone = Arc::clone(&self.last_activity);
+        let active_requests_clone = Arc::clone(&self.active_requests);
         let keep_alive_clone = Arc::clone(&self.keep_alive_secs);
         let app_handle_clone = Arc::clone(&self.app_handle);
 
         tauri::async_runtime::spawn(async move {
-            let mut tick_count = 0u64;
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
-                tick_count += 1;
 
                 if let Some(process_arc) = weak_process.upgrade() {
                     let mut guard = process_arc.lock().await;
@@ -418,7 +522,19 @@ impl LlamaManager {
                         break; // Process changed or ended; terminate watchdog task
                     }
 
-                    // Check keep-alive inactivity timeout
+                    // 1. NEVER unload or kill while requests are actively executing!
+                    let active = active_requests_clone.load(Ordering::Relaxed);
+                    if active > 0 {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        last_activity_clone.store(now, Ordering::Relaxed);
+                        drop(guard);
+                        continue;
+                    }
+
+                    // 2. Check keep-alive inactivity timeout ONLY when server is completely idle (active == 0)
                     let timeout = keep_alive_clone.load(Ordering::Relaxed);
                     if timeout > 0 {
                         let now = std::time::SystemTime::now()
@@ -458,11 +574,6 @@ impl LlamaManager {
                     }
 
                     drop(guard);
-
-                    // Check for external orphans every 30 seconds
-                    if tick_count % 3 == 0 {
-                        LlamaManager::kill_orphans(current_pid).await;
-                    }
                 } else {
                     break; // Manager was dropped / process released
                 }
@@ -584,6 +695,14 @@ impl LlamaManager {
 
         let active_pid = child.id();
         *guard = Some(child);
+
+        // Trim host RAM working set immediately after loading (wait 300ms for final CUDA allocations to settle).
+        // This purges the multi-gigabyte stale file mapping pages from host RAM while keeping weights in GPU memory.
+        if let Some(pid) = active_pid {
+            tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
+            trim_process_working_set(pid);
+        }
+        trim_current_process_working_set();
 
         self.touch();
         self.spawn_inactivity_watchdog(active_pid);
@@ -834,6 +953,12 @@ impl LlamaManager {
         let active_pid = child.id();
         *guard = Some(child);
 
+        if let Some(pid) = active_pid {
+            tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
+            trim_process_working_set(pid);
+        }
+        trim_current_process_working_set();
+
         self.touch();
         self.spawn_inactivity_watchdog(active_pid);
 
@@ -964,9 +1089,27 @@ impl LlamaManager {
 
         let active_pid = child.id();
         *guard = Some(child);
+
+        if let Some(pid) = active_pid {
+            tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
+            trim_process_working_set(pid);
+        }
+        trim_current_process_working_set();
+
         self.touch();
         self.spawn_inactivity_watchdog(active_pid);
         Ok(())
+    }
+
+    /// Trims the active server process working set and host process working set
+    pub async fn trim_active_server(&self) {
+        let guard = self.process.lock().await;
+        if let Some(ref child) = *guard {
+            if let Some(pid) = child.id() {
+                trim_process_working_set(pid);
+            }
+        }
+        trim_current_process_working_set();
     }
 
     pub async fn kill_orphans(exclude_pid: Option<u32>) {
@@ -1012,9 +1155,27 @@ mod tests {
     #[test]
     fn test_llama_manager_keep_alive_defaults() {
         let manager = LlamaManager::new();
-        assert_eq!(manager.get_keep_alive_secs(), 300);
+        assert_eq!(manager.get_keep_alive_secs(), 0);
         manager.set_keep_alive_secs(600);
         assert_eq!(manager.get_keep_alive_secs(), 600);
+    }
+
+    #[test]
+    fn test_llama_manager_active_requests_guard() {
+        let manager = Arc::new(LlamaManager::new());
+        assert_eq!(manager.active_requests_count(), 0);
+
+        {
+            let _guard = manager.begin_request();
+            assert_eq!(manager.active_requests_count(), 1);
+            {
+                let _guard2 = manager.begin_request();
+                assert_eq!(manager.active_requests_count(), 2);
+            }
+            assert_eq!(manager.active_requests_count(), 1);
+        }
+
+        assert_eq!(manager.active_requests_count(), 0);
     }
 
     #[test]
@@ -1036,5 +1197,54 @@ mod tests {
         crate::llm::local::commands::clear_active_local_server_state();
         let g = crate::llm::local::commands::ACTIVE_LOCAL_LLM_MODEL.lock().unwrap();
         assert!(g.is_none());
+    }
+
+    #[test]
+    fn test_build_args_full_dedicated_gpu_offload() {
+        let cfg = LlamaServerConfig {
+            server_path: PathBuf::from("llama-server.exe"),
+            model_path: PathBuf::from("test-model.gguf"),
+            context_size: 8192,
+            ngl: 999,
+            cpu_threads: 4,
+            threads_batch: 4,
+            ubatch_size: 512,
+            device_id: Some("CUDA0".to_string()),
+            flash_attention: true,
+            kv_cache_type: Some("q4_0".to_string()),
+            use_mlock: false,
+            use_mmap: true,
+            batch_size: 1024,
+            draft_model_path: Some(PathBuf::from("test-draft.gguf")),
+            spec_type: Some("draft-mtp".to_string()),
+            spec_draft_min: Some(1),
+            spec_draft_max: Some(5),
+            ngl_draft: Some(999),
+            disable_kv_offload: false,
+            prompt_cache_path: None,
+            mmproj_path: None,
+            mmproj_offload: false,
+            port: 8080,
+            split_mode: None,
+            tensor_split: None,
+            reasoning: None,
+            reasoning_budget: None,
+            extra_args: Vec::new(),
+        };
+
+        let args = cfg.build_args();
+        let args_str = args.join(" ");
+
+        // Full GPU offload must pass 999 to guarantee all transformer blocks, embeddings, and output heads offload
+        assert!(args_str.contains("-ngl 999"), "Expected -ngl 999 in args: {}", args_str);
+        assert!(args_str.contains("-ngld 999"), "Expected -ngld 999 in args: {}", args_str);
+
+        // Dedicated GPU must pin CUDA0 with split-mode none to prevent iGPU/CPU layer execution
+        assert!(args_str.contains("--device CUDA0"), "Expected --device CUDA0: {}", args_str);
+        assert!(args_str.contains("--split-mode none"), "Expected --split-mode none: {}", args_str);
+
+        // Must disable memory fitting heuristics and enable tensor op offloading
+        assert!(args_str.contains("--fit off"), "Expected --fit off: {}", args_str);
+        assert!(args_str.contains("--op-offload"), "Expected --op-offload: {}", args_str);
     }
 }

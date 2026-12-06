@@ -18,7 +18,7 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import { formatSize } from '../lib/utils';
 import { useNyxStore, DEFAULT_SETTINGS, type ModelSettings } from '../../../stores/useNyxStore';
-import { toast } from 'sonner';
+import { toast } from '@src/shared/components/ui/sonner';
 
 interface OnDeviceModelDetailProps {
   model: {
@@ -150,12 +150,12 @@ export const OnDeviceModelDetail: React.FC<OnDeviceModelDetailProps> = ({
   const isUninstallingThis = loadingState === 'uninstalling';
 
   return (
-    <div className="flex flex-col h-full bg-[#000000] overflow-y-auto custom-scrollbar text-[#e2e8f0]">
+    <div className="flex flex-col h-full bg-background overflow-y-auto custom-scrollbar text-foreground">
       {/* ── Top Header Section ─────────────────────────────────────────── */}
-      <div className="p-6 border-b border-white/10 flex flex-col gap-5 bg-[#09090b]">
+      <div className="p-6 border-b border-border flex flex-col gap-5 bg-card">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-primary shadow-inner shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-muted border border-border flex items-center justify-center text-primary shadow-inner shrink-0">
               <Desktop size={26} weight="duotone" />
             </div>
             <div className="flex flex-col gap-1 min-w-0">
@@ -164,12 +164,12 @@ export const OnDeviceModelDetail: React.FC<OnDeviceModelDetailProps> = ({
                   {model.name || model.id}
                 </h1>
                 {isLoaded ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-mono">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-mono">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     Active in VRAM
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/5 border border-white/10 text-muted-foreground font-mono">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-muted border border-border text-muted-foreground font-mono">
                     On-Device Ready
                   </span>
                 )}
@@ -263,7 +263,7 @@ export const OnDeviceModelDetail: React.FC<OnDeviceModelDetailProps> = ({
       <div className="p-6 flex flex-col gap-6">
         {/* GPU Offload & Memory Status */}
         {hardwareEst && (
-          <div className="p-5 rounded-xl bg-[#09090b] border border-white/10 flex flex-col gap-3">
+          <div className="p-5 rounded-xl bg-card border border-border flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Gauge size={16} className="text-primary" />
@@ -271,16 +271,16 @@ export const OnDeviceModelDetail: React.FC<OnDeviceModelDetailProps> = ({
                   GPU Offload & Memory Allocation
                 </span>
               </div>
-              <span className="text-[11px] font-bold text-emerald-400 font-mono">
+              <span className="text-[11px] font-medium text-emerald-400 font-mono">
                 {hardwareEst.uses_shared_memory
-                  ? '⚡ 100% GPU (Shared RAM)'
+                  ? '100% GPU (Shared RAM)'
                   : hardwareEst.fully_gpu
-                    ? '⚡ 100% Dedicated VRAM'
-                    : `⚡ Hybrid (~${hardwareEst.layers_on_gpu}/${hardwareEst.total_layers} layers)`}
+                    ? '100% Dedicated VRAM'
+                    : `Hybrid (${hardwareEst.layers_on_gpu}/${hardwareEst.total_layers} layers)`}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-white/5 text-[11px] font-mono">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border text-[11px] font-mono">
               <div>
                 <div className="text-muted-foreground/60 text-[10px]">Model Footprint</div>
                 <div className="text-foreground font-bold">{hardwareEst.estimated_vram_mb} MB</div>
@@ -310,7 +310,7 @@ export const OnDeviceModelDetail: React.FC<OnDeviceModelDetailProps> = ({
             </div>
 
             {hardwareEst.schedule_message && (
-              <div className="text-[11px] text-muted-foreground bg-black/40 p-2.5 rounded-lg border border-white/5 font-mono">
+              <div className="text-[11px] text-muted-foreground bg-muted p-2.5 rounded-lg border border-border font-mono">
                 {hardwareEst.schedule_message}
               </div>
             )}
@@ -318,8 +318,8 @@ export const OnDeviceModelDetail: React.FC<OnDeviceModelDetailProps> = ({
         )}
 
         {/* ── Model Settings Section ────────────────────────────────────────── */}
-        <div className="p-5 rounded-xl bg-[#09090b] border border-white/10 flex flex-col gap-6">
-          <div className="flex items-center justify-between border-b border-white/10 pb-4">
+        <div className="p-5 rounded-xl bg-card border border-border flex flex-col gap-6">
+          <div className="flex items-center justify-between border-b border-border pb-4">
             <div className="flex items-center gap-2">
               <Sliders size={18} className="text-primary" weight="bold" />
               <div>

@@ -1,7 +1,7 @@
 // src/features/hf-explorer/HuggingFaceExplorer.tsx
 // LM Studio-style split layout: fixed left panel (list) + right panel (detail)
 import React, { useCallback, useState, useEffect } from 'react';
-import { useDownloadStore } from '../../core/stores/useDownloadStore';
+import { useDownloadStore } from '@src/stores/useDownloadStore';
 import { useHardware } from './hooks/useHardware';
 import {
   useHfModels,
@@ -22,28 +22,25 @@ import { ModelDetail } from './components/ModelDetail';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ALL_CATEGORIES } from './constants/categories';
 import { useLocalModels, isModelLoaded } from '../../shared/hooks/useLocalModels';
-import { useModelStore } from '../../core/stores/useModelStore';
-import { useNyxStore, DEFAULT_SETTINGS, type ModelSettings } from '../../shared/store/useNyxStore';
+import { useModelStore } from '@src/stores/useModelStore';
+import { useNyxStore, DEFAULT_SETTINGS, type ModelSettings } from '@src/stores/useNyxStore';
 import { AVAILABLE_MODELS } from '../../shared/config/models';
 import type { ModelOption } from '../../types';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { confirm } from '@tauri-apps/plugin-dialog';
-import { toast } from 'sonner';
-import { Desktop, Cloud } from '@phosphor-icons/react';
+import { toast } from '@src/shared/components/ui/sonner';
+import { Cube, Desktop, Cloud } from '@phosphor-icons/react';
 import type { SortMode } from './types';
 
 // Empty-state placeholder for the right panel when no model is selected
 function NoModelSelected() {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center bg-background/50 gap-3 p-8 text-center select-none">
-      <div className="w-14 h-14 rounded-2xl bg-muted/60 border border-border/70 flex items-center justify-center text-2xl shadow-sm">
-        🤗
-      </div>
-      <div>
-        <div className="text-[14px] font-semibold text-foreground mb-1">Select a model</div>
-        <div className="text-[12px] text-muted-foreground/80">
-          Choose a model from the list to view details, quantized weights, and download options
+    <div className="flex-1 flex flex-col items-center justify-center bg-background gap-2 p-8 text-center select-none">
+      <Cube size={24} className="text-muted-foreground/70" />
+      <div className="space-y-1">
+        <div className="text-sm font-medium text-foreground">Select a model</div>
+        <div className="text-xs text-muted-foreground">
+          Choose a model from the list to inspect files and quantizations.
         </div>
       </div>
     </div>
@@ -52,35 +49,33 @@ function NoModelSelected() {
 
 function NoOnDeviceModelSelected({ onReturnToHf }: { onReturnToHf: () => void }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center bg-background/50 gap-3 p-8 text-center select-none">
-      <div className="w-14 h-14 rounded-2xl bg-muted/60 border border-border/70 flex items-center justify-center text-primary shadow-sm">
-        <Desktop size={26} weight="duotone" />
-      </div>
-      <div>
-        <div className="text-[14px] font-semibold text-foreground mb-1">
-          Select an On-Device Model
+    <div className="flex-1 flex flex-col items-center justify-center bg-background gap-2 p-8 text-center select-none">
+      <Desktop size={24} className="text-muted-foreground/70" />
+      <div className="space-y-1">
+        <div className="text-sm font-medium text-foreground">
+          Select a local model
         </div>
-        <div className="text-[12px] text-muted-foreground/80">
-          Choose an installed model from the list to load it into VRAM, manage settings, or view
-          hardware allocation
+        <div className="text-xs text-muted-foreground">
+          Choose a downloaded model to load it or adjust hardware settings.
         </div>
       </div>
       <button
         onClick={onReturnToHf}
-        className="mt-2 text-xs font-semibold text-primary hover:underline cursor-pointer"
+        className="mt-1 text-xs font-medium text-foreground hover:underline cursor-pointer"
       >
-        Explore Hugging Face Models
+        Browse Hugging Face Hub
       </button>
     </div>
   );
 }
 
-export function HuggingFaceExplorer() {
+export function HuggingFaceExplorer({ sidebarOpen = true }: { sidebarOpen?: boolean }) {
   // ── Hardware ────────────────────────────────────────────────────
   const { hardware } = useHardware();
 
   // ── Navigation Tab State ('hf' | 'on-device' | 'cloud') ─────────
   const [activeTab, setActiveTab] = useState<ExplorerTab>('hf');
+  const [pendingUninstallModelId, setPendingUninstallModelId] = useState<string | null>(null);
 
   // ── On-Device / Local Models State ──────────────────────────────
   const [selectedOnDeviceModel, setSelectedOnDeviceModel] = useState<any | null>(null);
@@ -172,7 +167,7 @@ export function HuggingFaceExplorer() {
         draftModelId: targetConfig.draftModelId,
         disableKvOffload: targetConfig.disableKvOffload ?? false,
         loadDraftModel: targetConfig.enableSpeculative ?? true,
-        loadVisionProjector: true,
+        loadVisionProjector: false,
       }).catch((err) => {
         cleanup();
         deferredReject(new Error(String(err)));
@@ -203,11 +198,15 @@ export function HuggingFaceExplorer() {
     }
   };
 
-  const handleUninstallModel = async (modelId: string) => {
-    try {
-      const confirmed = await confirm(`Are you sure you want to delete ${modelId} from disk?`);
-      if (!confirmed) return;
+  const handleUninstallModel = useCallback((modelId: string) => {
+    setPendingUninstallModelId(modelId);
+  }, []);
 
+  const confirmUninstallModel = async () => {
+    const modelId = pendingUninstallModelId;
+    if (!modelId) return;
+    setPendingUninstallModelId(null);
+    try {
       if (isModelLoaded(modelId, loadedLocalModel)) {
         await handleUnloadModel();
       }
@@ -306,9 +305,9 @@ export function HuggingFaceExplorer() {
 
   // ── Render ─────────────────────────────────────────────────────
   return (
-    <div className="relative flex h-full w-full overflow-hidden bg-background">
+    <div className="relative flex flex-col md:flex-row h-full w-full overflow-hidden bg-background">
       {/* ── LEFT PANEL: Search + List ───────────────────────────── */}
-      <div className="w-[380px] min-w-[320px] max-w-[420px] shrink-0 flex flex-col border-r border-border bg-card overflow-hidden">
+      <div className="w-full md:w-[340px] lg:w-[380px] max-h-[42vh] md:max-h-none shrink-0 flex flex-col border-b md:border-b-0 md:border-r border-border bg-card overflow-hidden">
         {/* Search & Tool bar at top */}
         <div className="shrink-0 border-b border-border">
           <SearchBar
@@ -322,6 +321,7 @@ export function HuggingFaceExplorer() {
             activeTab={activeTab}
             onTabChange={setActiveTab}
             onDeviceCount={localModels.length}
+            sidebarOpen={sidebarOpen}
           />
         </div>
 
@@ -393,6 +393,41 @@ export function HuggingFaceExplorer() {
 
       {/* ── FLOATING DOWNLOAD MANAGER: Bottom Right Corner ─────────── */}
       <FloatingDownloadManager downloads={downloads} />
+
+      {/* ── IN-APP UNINSTALL CONFIRMATION MODAL ─────────────────── */}
+      {pendingUninstallModelId && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="uninstall-model-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-xl bg-popover border border-border-strong p-5 shadow-2xl space-y-4">
+            <h3 id="uninstall-model-title" className="text-sm font-semibold text-foreground">
+              Delete Local Model
+            </h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Are you sure you want to delete <span className="font-mono text-foreground">{pendingUninstallModelId}</span> from disk? This removes the GGUF weights and cannot be undone.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingUninstallModelId(null)}
+                className="px-3 py-1.5 rounded-md bg-muted border border-border text-xs font-medium text-foreground hover:bg-muted/80 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmUninstallModel}
+                className="px-3.5 py-1.5 rounded-md bg-destructive text-destructive-foreground text-xs font-semibold hover:opacity-90 cursor-pointer"
+              >
+                Delete Model
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -110,6 +110,26 @@ pub async fn init_db_pool(db_path: PathBuf) -> Result<SqlitePool, sqlx::Error> {
             created_at INTEGER NOT NULL
         );
 
+        CREATE VIRTUAL TABLE IF NOT EXISTS long_term_memories_fts USING fts5(
+            fact,
+            category,
+            content='long_term_memories',
+            content_rowid='rowid'
+        );
+
+        CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON long_term_memories BEGIN
+            INSERT INTO long_term_memories_fts(rowid, fact, category) VALUES (new.rowid, new.fact, new.category);
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON long_term_memories BEGIN
+            INSERT INTO long_term_memories_fts(long_term_memories_fts, rowid, fact, category) VALUES('delete', old.rowid, old.fact, old.category);
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON long_term_memories BEGIN
+            INSERT INTO long_term_memories_fts(long_term_memories_fts, rowid, fact, category) VALUES('delete', old.rowid, old.fact, old.category);
+            INSERT INTO long_term_memories_fts(rowid, fact, category) VALUES (new.rowid, new.fact, new.category);
+        END;
+
         CREATE TABLE IF NOT EXISTS experience_ledger (
             id TEXT PRIMARY KEY,
             prompt TEXT NOT NULL,
@@ -220,6 +240,9 @@ pub async fn init_db_pool(db_path: PathBuf) -> Result<SqlitePool, sqlx::Error> {
     "#;
 
     sqlx::query(schema).execute(&pool).await?;
+
+    let _ = sqlx::query("ALTER TABLE long_term_memories ADD COLUMN last_accessed_at INTEGER").execute(&pool).await;
+    let _ = sqlx::query("ALTER TABLE long_term_memories ADD COLUMN access_count INTEGER NOT NULL DEFAULT 0").execute(&pool).await;
 
     info!("SQLite connection pool established and schema initialized.");
     Ok(pool)

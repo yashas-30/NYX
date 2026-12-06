@@ -1,7 +1,7 @@
 import React from 'react';
 import { XIcon as X } from '@animateicons/react/lucide';
 import { Settings2, Sliders, Database, BrainCircuit, Sparkles } from 'lucide-react';
-import { useSettingsStore } from '../../../core/stores/useSettingsStore';
+import { useSettingsStore } from '@src/stores/useSettingsStore';
 
 interface ChatSettingsProps {
   isOpen: boolean;

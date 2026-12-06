@@ -13,12 +13,16 @@ pub fn create_tray(app: &tauri::AppHandle, _window: &WebviewWindow) -> anyhow::R
 
     let menu = Menu::with_items(app, &[&show_i, &quick_i, &separator, &update_i, &quit_i])?;
 
-    TrayIconBuilder::new()
-        .icon(app.default_window_icon().unwrap().clone())
+    let mut builder = TrayIconBuilder::new()
         .tooltip("NYX Platform")
         .menu(&menu)
-        .show_menu_on_left_click(true)
-        .on_menu_event(|app, event| {
+        .show_menu_on_left_click(true);
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+
+    builder.on_menu_event(|app, event| {
             match event.id.as_ref() {
                 "show" => {
                     if let Some(window) = app.get_webview_window("main") {
@@ -40,7 +44,9 @@ pub fn create_tray(app: &tauri::AppHandle, _window: &WebviewWindow) -> anyhow::R
                         let _ = crate::llm::local_orchestrator::check_and_update_binaries(handle).await;
                     });
                 }
-                "quit" => { app.exit(0); }
+                "quit" => {
+                    app.exit(0);
+                }
                 _ => {}
             }
         })

@@ -1,5 +1,6 @@
+import liveUiEditorBabelPlugin from './live-ui-editor.babel-plugin.js';
 import tailwindcss from '@tailwindcss/vite';
-import react from '@vitejs/plugin-react-swc';
+import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import wasm from 'vite-plugin-wasm';
@@ -25,7 +26,9 @@ export default defineConfig(({ mode, command }) => {
     base,
     plugins: [
       // NOTE: Mock backend removed — all /api/* calls now route through Tauri IPC (invoke()).
-      react(),
+      (react as any)(
+        command === 'serve' ? { babel: { plugins: [liveUiEditorBabelPlugin] } } : undefined
+      ),
       tailwindcss(),
       wasm(),
       topLevelAwait(),
@@ -35,7 +38,7 @@ export default defineConfig(({ mode, command }) => {
             VitePWA({
               registerType: 'autoUpdate',
               workbox: {
-                maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
+                maximumFileSizeToCacheInBytes: 40 * 1024 * 1024,
               },
               manifest: {
                 name: 'NYX Coder Workspace',

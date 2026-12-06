@@ -24,9 +24,15 @@ interface AppState {
   setActiveTab: (tab: 'chat' | 'compare' | 'registry' | 'settings') => void;
 
   webSearchEnabled: boolean;
+  deepResearchEnabled: boolean;
   codebaseKnowledgeEnabled: boolean;
   toggleWebSearch: () => void;
+  toggleDeepResearch: () => void;
+  setDeepResearchEnabled: (enabled: boolean) => void;
   toggleCodebaseKnowledge: () => void;
+
+  activePromptTool: 'diagram' | 'presentation' | null;
+  setActivePromptTool: (tool: 'diagram' | 'presentation' | null) => void;
 
   reasoningEnabled: boolean;
   geminiThinkingLevel: 'low' | 'medium' | 'max';
@@ -120,14 +126,20 @@ export const useAppStore = create<AppState>()(
       setActiveTab: (tab) => set({ activeTab: tab }),
 
       webSearchEnabled: false,
+      deepResearchEnabled: false,
       codebaseKnowledgeEnabled: true,
       toggleWebSearch: () => set((state) => ({ webSearchEnabled: !state.webSearchEnabled })),
+      toggleDeepResearch: () => set((state) => ({ deepResearchEnabled: !state.deepResearchEnabled })),
+      setDeepResearchEnabled: (enabled: boolean) => set({ deepResearchEnabled: enabled }),
       toggleCodebaseKnowledge: () =>
         set((state) => ({
           codebaseKnowledgeEnabled: !state.codebaseKnowledgeEnabled,
         })),
 
-      reasoningEnabled: true,
+      activePromptTool: null,
+      setActivePromptTool: (tool) => set({ activePromptTool: tool }),
+
+      reasoningEnabled: false,
       geminiThinkingLevel: 'max',
       toggleReasoning: () => set((state) => ({ reasoningEnabled: !state.reasoningEnabled })),
       setReasoningEnabled: (enabled: boolean) => set({ reasoningEnabled: enabled }),
@@ -141,6 +153,7 @@ export const useAppStore = create<AppState>()(
         settings: state.settings,
         sidebarOpen: state.sidebarOpen,
         webSearchEnabled: state.webSearchEnabled,
+        deepResearchEnabled: state.deepResearchEnabled,
         codebaseKnowledgeEnabled: state.codebaseKnowledgeEnabled,
         reasoningEnabled: state.reasoningEnabled,
         geminiThinkingLevel: state.geminiThinkingLevel,

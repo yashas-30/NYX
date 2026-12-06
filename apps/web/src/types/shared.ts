@@ -1,4 +1,4 @@
-// Shared primitive types to avoid circular dependencies between agent.ts and inference.ts
+// Shared primitive types for inference and execution
 
 export type ComplexityLevel =
   | 'trivial'

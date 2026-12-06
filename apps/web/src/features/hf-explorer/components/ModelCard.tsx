@@ -19,8 +19,31 @@ interface ModelCardProps {
   onSelect: (id: string) => void;
 }
 
-// Verified creator cache directly against Hugging Face live organization API
+// Verified creator cache (resolved values + in-flight request deduplication)
 const VERIFIED_ORG_CACHE = new Map<string, boolean>();
+const IN_FLIGHT_ORG_CHECKS = new Map<string, Promise<boolean>>();
+
+function fetchVerifiedOrgStatus(creator: string): Promise<boolean> {
+  const key = creator.toLowerCase();
+  const cached = VERIFIED_ORG_CACHE.get(key);
+  if (cached !== undefined) return Promise.resolve(cached);
+
+  const inFlight = IN_FLIGHT_ORG_CHECKS.get(key);
+  if (inFlight) return inFlight;
+
+  const promise = fetch(`https://huggingface.co/api/organizations/${encodeURIComponent(creator)}/overview`)
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => Boolean(data?.isVerified))
+    .catch(() => false)
+    .then((isV) => {
+      VERIFIED_ORG_CACHE.set(key, isV);
+      IN_FLIGHT_ORG_CHECKS.delete(key);
+      return isV;
+    });
+
+  IN_FLIGHT_ORG_CHECKS.set(key, promise);
+  return promise;
+}
 
 function useIsCreatorVerified(creator: string): boolean {
   const [verified, setVerified] = React.useState<boolean>(() => {
@@ -36,16 +59,9 @@ function useIsCreatorVerified(creator: string): boolean {
     }
 
     let isMounted = true;
-    fetch(`https://huggingface.co/api/organizations/${encodeURIComponent(creator)}/overview`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const isV = Boolean(data?.isVerified);
-        VERIFIED_ORG_CACHE.set(key, isV);
-        if (isMounted) setVerified(isV);
-      })
-      .catch(() => {
-        VERIFIED_ORG_CACHE.set(key, false);
-      });
+    fetchVerifiedOrgStatus(creator).then((isV) => {
+      if (isMounted) setVerified(isV);
+    });
 
     return () => {
       isMounted = false;
@@ -107,62 +123,55 @@ export function ModelCard({ model, isSelected, hardware, onSelect }: ModelCardPr
         {/* Row 1: Model Name + Verified + Param Count */}
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1 min-w-0 flex-1">
-            <span className="text-[13px] font-bold text-foreground truncate">{name}</span>
+            <span className="text-[13px] font-medium text-foreground truncate">{name}</span>
             {isVerified && (
               <CheckCircle size={13} weight="fill" className="text-primary shrink-0" />
             )}
           </div>
 
-          {/* Param Badge (e.g. 7B, 14B) */}
           {paramCount && (
-            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-muted border border-border text-foreground shrink-0">
+            <span className="text-[11px] font-mono text-muted-foreground shrink-0">
               {paramCount}
             </span>
           )}
         </div>
 
-        {/* Row 2: Architecture + Capability Badges */}
-        <div className="flex items-center gap-1 flex-nowrap overflow-hidden">
-          <span className="text-[10px] font-medium text-muted-foreground truncate">
-            {creator} • {archName}
+        {/* Row 2: Architecture + Capabilities */}
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden text-[11px] text-muted-foreground">
+          <span className="truncate">
+            {creator} · {archName}
           </span>
-
-          {caps.map((c) => (
-            <span
-              key={c.label}
-              className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-muted/60 border border-border/50 text-muted-foreground shrink-0"
-            >
-              {c.label}
+          {caps.slice(0, 1).map((c) => (
+            <span key={c.label} className="font-mono text-muted-foreground/80 shrink-0">
+              · {c.label}
             </span>
           ))}
         </div>
 
-        {/* Row 3: Device Hardware Fit Indicator + Downloads + Time */}
-        <div className="flex items-center justify-between mt-0.5 gap-1.5">
-          {/* Hardware Fit badge */}
+        {/* Row 3: Hardware Fit + Downloads + Time */}
+        <div className="flex items-center justify-between mt-0.5 gap-1.5 text-[11px] text-muted-foreground">
           {hwFit ? (
             <span
-              className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 ${
+              className={`font-mono shrink-0 ${
                 hwFit.color === 'emerald'
-                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                  ? 'text-emerald-400'
                   : hwFit.color === 'blue'
-                    ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
-                    : 'bg-red-500/10 text-red-400 border-red-500/20'
+                    ? 'text-foreground/80'
+                    : 'text-destructive'
               }`}
             >
               {hwFit.badge}
             </span>
           ) : (
-            <span className="text-[9px] font-medium text-muted-foreground/60">GGUF</span>
+            <span className="font-mono text-muted-foreground/70">GGUF</span>
           )}
 
-          {/* Downloads & Updated */}
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-            <span className="flex items-center gap-0.5">
-              <DownloadSimple size={10} />
+          <div className="flex items-center gap-1.5">
+            <span className="flex items-center gap-0.5 font-mono">
+              <DownloadSimple size={11} />
               {formatCount(model.downloads)}
             </span>
-            <span>•</span>
+            <span>·</span>
             <span>{relTime?.replace('Updated ', '') || ''}</span>
           </div>
         </div>

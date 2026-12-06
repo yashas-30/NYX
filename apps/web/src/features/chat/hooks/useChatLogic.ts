@@ -7,7 +7,7 @@
 import { useState, useRef, useEffect, useCallback, useReducer, useMemo } from 'react';
 import { ModelDefinition, ChatMessage, ToolCall, StreamEvent } from '@src/infrastructure/types';
 import { useMessageHistory } from '@src/shared/hooks/useMessageHistory';
-import { AIService, cancelRequest, cancelAllRequests } from '@src/features/ai/services/ai.service';
+import { AIService, cancelRequest, cancelAllRequests } from '@src/core/services/ai.service';
 import { toast } from '@src/shared/components/ui/sonner';
 import {
   detectProvider,
@@ -15,15 +15,15 @@ import {
   getModelCapabilities,
   isReasoningModel,
 } from '@src/infrastructure/utils/provider';
-import { useUsageStore } from '@src/core/stores/useUsageStore';
+import { useUsageStore } from '@src/stores/useUsageStore';
 import {
   compactHistory,
   compactHistoryAsync,
   estimateContextTokens,
 } from '@src/infrastructure/utils/compaction';
 import { stripThinkingContent } from '@src/utils/textUtils';
-import { PlanPhase } from '@src/types/agent';
-import { useNyxStore } from '@src/shared/store/useNyxStore';
+import { PlanPhase } from '@src/types/execution';
+import { useNyxStore } from '@src/stores/useNyxStore';
 import { invoke, Channel } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { useAppStore } from '@src/stores/useAppStore';
@@ -62,7 +62,7 @@ interface ChatLogicProps {
   lightningEnabled?: boolean;
   lightningDirectives?: string[];
   logRollout?: (
-    agentType: 'chat' | 'coder',
+    sessionType: 'chat' | 'coder',
     task: string,
     response: string,
     spans?: unknown[],
@@ -341,7 +341,7 @@ export const useChatLogic = ({
   const persistHistory = useCallback(
     (messages: ChatMessage[], options?: { newSession?: boolean; title?: string }) => {
       const sid = activeSidRef.current;
-      const validMessages = messages.filter((m) => m.status !== 'error');
+      const validMessages = messages;
 
       if (!sid || options?.newSession) {
         if (isCreatingSessionRef.current) return;
@@ -437,6 +437,7 @@ export const useChatLogic = ({
     gatewayUrl,
     webSearchEnabled,
     models,
+    activeSessionId: chatSessions.activeSid || undefined,
   });
 
   const isLoading = isSupervising;

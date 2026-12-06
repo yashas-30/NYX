@@ -25,18 +25,21 @@ import {
   Code2,
 } from 'lucide-react';
 import { toast } from '@src/shared/components/ui/sonner';
-import { useNyxStore } from '@src/shared/store/useNyxStore';
+import { useNyxStore } from '@src/stores/useNyxStore';
 import { AVAILABLE_MODELS } from '@shared/config/models';
 
 interface CommandPaletteProps {
-  activeMode: 'registry' | 'settings' | 'chat' | 'compare' | 'memory';
-  setActiveMode: (mode: 'registry' | 'settings' | 'chat' | 'compare' | 'memory') => void;
+  activeMode: 'registry' | 'settings' | 'chat' | 'opencode';
+  setActiveMode: (mode: 'registry' | 'settings' | 'chat' | 'opencode') => void;
   createSession: (initialMessages?: any[]) => string;
   clearHistory: () => void;
   models: Record<'nyx', string>;
   setModel: (modelId: string) => void;
   allModels?: any[];
 }
+
+const IS_MAC = typeof navigator !== 'undefined' && /MAC/i.test(navigator.platform || '');
+const MOD_KEY = IS_MAC ? '⌘' : 'Ctrl';
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   activeMode,
@@ -183,12 +186,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: 'Switch AI Model...',
         subtitle: 'Select available GGUF/Cloud model',
         icon: <Cpu size={16} />,
-        shortcut: ['⌘', 'M'],
+        shortcut: [MOD_KEY, 'M'],
         action: () => setView('models'),
       },
       {
         id: 'go_chat',
-        title: 'Go to NYX',
+        title: 'Go to NYX Chat',
         subtitle: 'Open the conversational AI workspace',
         icon: <MessageSquare size={16} />,
         action: () => {
@@ -196,9 +199,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
+        id: 'go_opencode',
+        title: 'Go to OpenCode CLI',
+        subtitle: 'Open the integrated agentic coding terminal',
+        icon: <Code2 size={16} />,
+        action: () => {
+          setActiveMode('opencode');
+        },
+      },
+      {
         id: 'go_registry',
         title: 'Go to Model Library',
-        subtitle: 'Download or manage GGUF models',
+        subtitle: 'Download or manage GGUF and cloud models',
         icon: <Library size={16} />,
         action: () => {
           setActiveMode('registry');
@@ -234,6 +246,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     );
   }, [view, query, allModels]);
 
+  // Clamp selected index when list length shrinks
+  useEffect(() => {
+    const len = view === 'commands' ? commands.length : filteredModels.length;
+    setSelectedIndex((prev) => (len === 0 ? 0 : Math.min(prev, len - 1)));
+  }, [view, commands.length, filteredModels.length]);
+
   // Keyboard navigation inside the open palette
   const handleKeyDown = (e: React.KeyboardEvent) => {
     const listLength = view === 'commands' ? commands.length : filteredModels.length;
@@ -244,10 +262,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       setQuery('');
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % listLength);
+      if (listLength > 0) {
+        setSelectedIndex((prev) => (prev + 1) % listLength);
+      }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + listLength) % listLength);
+      if (listLength > 0) {
+        setSelectedIndex((prev) => (prev - 1 + listLength) % listLength);
+      }
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (listLength === 0) return;
@@ -295,8 +317,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="absolute inset-0 bg-background/80 backdrop-blur-sm"
+            transition={{ duration: 0.08 }}
+            className="absolute inset-0 bg-black/80 backdrop-blur-md"
             onClick={() => setOpen(false)}
           />
 
@@ -456,16 +478,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                             >
                               {mdl.name}
                               {isActive && (
-                                <span className="text-[9px] uppercase tracking-widest font-bold text-green-500 bg-green-500/10 px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] uppercase tracking-wider font-semibold text-emerald-400 bg-emerald-500/15 px-1.5 py-0.5 rounded">
                                   Active
                                 </span>
                               )}
                             </span>
                             <span className="text-[11px] text-muted-foreground truncate uppercase tracking-wide">
                               {mdl.provider} •{' '}
-                              {mdl.contextSize
-                                ? `${Math.round(mdl.contextSize / 1024)}k ctx`
-                                : 'Unknown ctx'}
+                              {mdl.specs?.contextWindow
+                                ? `${mdl.specs.contextWindow} ctx`
+                                : mdl.contextSize
+                                  ? `${Math.round(mdl.contextSize / 1024)}k ctx`
+                                  : 'Standard ctx'}
                             </span>
                           </div>
                         </div>

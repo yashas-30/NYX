@@ -127,6 +127,207 @@ export const GEMINI_MODELS: ModelOption[] = [
   },
 
   // ═══════════════════════════════════════════════════════════════════════════════
+  // GEMINI 3.5 FLASH — High-Speed Balanced Multimodal Tier
+  // ═══════════════════════════════════════════════════════════════════════════════
+  {
+    id: 'gemini-3.5-flash',
+    name: 'Gemini 3.5 Flash',
+    provider: 'gemini',
+    status: 'ga',
+    description:
+      'High-speed, balanced multimodal model from Google DeepMind optimized for real-time streaming, high-throughput code editing, and low-latency interaction with 1M context window.',
+    specs: {
+      contextWindow: '1,048,576 (1M)',
+      maxOutput: '65,536 (64K)',
+      modality: 'Multimodal (Text, Code, Vision, Audio, Video, PDF)',
+    },
+    capabilities: {
+      vision: true,
+      reasoning: true,
+      toolCalling: true,
+    },
+    supportsThinking: true,
+    features: [
+      '1M Token Context Window for large-scale document analysis',
+      'High-Throughput Multimodal Processing & Code Synthesis',
+      'Native Google Search Grounding for real-time web retrieval',
+      'Autonomous Function Calling and Structured Outputs',
+      'Adaptive Thinking & Multimodal Perception',
+    ],
+    pros: [
+      'Low latency with balanced parameter capacity',
+      'Generous 1M input context and 64K maximum output',
+      'High instruction-following accuracy for structured tools',
+    ],
+    cons: ['Google AI Studio API rate limits apply'],
+    limits: {
+      rpm: 15,
+      tpm: 1000000,
+      rpd: 1500,
+    },
+  },
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // GEMINI 2.5 FLASH — Proven Production Workhorse (Fastest Time-to-First-Token)
+  // ═══════════════════════════════════════════════════════════════════════════════
+  {
+    id: 'gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash',
+    provider: 'gemini',
+    status: 'ga',
+    description:
+      'Ultra-fast, proven production workhorse with sub-second time-to-first-token. Exceptionally stable and reliable across Google AI Studio with native reasoning budget controls.',
+    specs: {
+      contextWindow: '1,048,576 (1M)',
+      maxOutput: '8,192 (8K)',
+      modality: 'Multimodal (Text, Code, Vision, Audio, Video, PDF)',
+    },
+    capabilities: {
+      vision: true,
+      reasoning: true,
+      toolCalling: true,
+    },
+    supportsThinking: true,
+    features: [
+      'Proven production stability with instantaneous TTFT (~1.3s)',
+      '1M Token Input Context Window with high retrieval precision',
+      'Native Thinking Budget Configuration (up to 8K reasoning tokens)',
+      'Native Google Search Grounding and Tool Calling',
+      'High availability and resilient uptime across global endpoints',
+    ],
+    pros: [
+      'Near-instant streaming responses with exceptional uptime',
+      'Full 1M token context window support',
+      'Highly reliable fallback when frontier models face demand spikes',
+    ],
+    cons: ['8K maximum output tokens per turn'],
+    limits: {
+      rpm: 15,
+      tpm: 1000000,
+      rpd: 1500,
+    },
+  },
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // GEMINI 2.5 FLASH-LITE — Ultra-Fast Lightweight Production Tier
+  // ═══════════════════════════════════════════════════════════════════════════════
+  {
+    id: 'gemini-2.5-flash-lite',
+    name: 'Gemini 2.5 Flash-Lite',
+    provider: 'gemini',
+    status: 'ga',
+    description:
+      'Ultra-fast, cost-effective Flash-Lite model optimized for high-frequency queries, real-time transformations, and background subagents with 1M context.',
+    specs: {
+      contextWindow: '1,048,576 (1M)',
+      maxOutput: '8,192 (8K)',
+      modality: 'Multimodal (Text, Code, Vision, Audio, Video, PDF)',
+    },
+    capabilities: {
+      vision: true,
+      reasoning: true,
+      toolCalling: true,
+    },
+    supportsThinking: true,
+    features: [
+      'Sub-500ms initial token generation latency',
+      '1M Token Context Ingestion with high throughput',
+      'Native Google Search Grounding and Tool Calling',
+      'Higher free-tier RPM for parallel requests',
+    ],
+    pros: [
+      'Extremely rapid token output',
+      'Full 1M token context window support',
+      'High rate limit throughput',
+    ],
+    cons: ['8K maximum output tokens per turn'],
+    limits: {
+      rpm: 30,
+      tpm: 1000000,
+      rpd: 1500,
+    },
+  },
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // GEMINI 2.5 PRO — Frontier Deep Coding & Complex Problem Solving
+  // ═══════════════════════════════════════════════════════════════════════════════
+  {
+    id: 'gemini-2.5-pro',
+    name: 'Gemini 2.5 Pro',
+    provider: 'gemini',
+    status: 'ga',
+    description:
+      'Google DeepMind flagship Pro tier model engineered for complex coding, multi-turn reasoning, mathematical analysis, and large codebase refactoring.',
+    specs: {
+      contextWindow: '1,048,576 (1M)',
+      maxOutput: '65,536 (64K)',
+      modality: 'Multimodal (Text, Code, Vision, Audio, Video, PDF)',
+    },
+    capabilities: {
+      vision: true,
+      reasoning: true,
+      toolCalling: true,
+    },
+    supportsThinking: true,
+    features: [
+      'Deep algorithmic reasoning and SWE-bench grade code synthesis',
+      '1M Token Context Window with high recall across full context',
+      'Advanced Function & Tool Calling with Parallel Execution',
+      'Multimodal audio, video, image, and document reasoning',
+    ],
+    pros: [
+      'Frontier reasoning depth on complex software engineering problems',
+      '64K maximum output generation headroom',
+      'Deep reflection and code planning',
+    ],
+    cons: ['Lower free-tier RPM limit (5 RPM)'],
+    limits: {
+      rpm: 5,
+      tpm: 250000,
+      rpd: 100,
+    },
+  },
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // GEMINI 3.1 PRO PREVIEW — Next-Gen Frontier Pro Reasoning Preview
+  // ═══════════════════════════════════════════════════════════════════════════════
+  {
+    id: 'gemini-3.1-pro-preview',
+    name: 'Gemini 3.1 Pro Preview',
+    provider: 'gemini',
+    status: 'preview',
+    description:
+      'Next-generation preview of Gemini Pro with enhanced mathematical reasoning, deep multi-step logic, and advanced code synthesis capabilities.',
+    specs: {
+      contextWindow: '1,048,576 (1M)',
+      maxOutput: '65,536 (64K)',
+      modality: 'Multimodal (Text, Code, Vision, Audio, Video, PDF)',
+    },
+    capabilities: {
+      vision: true,
+      reasoning: true,
+      toolCalling: true,
+    },
+    supportsThinking: true,
+    features: [
+      'Next-generation reasoning architecture preview',
+      '1M Token Input Context Window',
+      'Native Tool Calling and Multi-step Planning',
+      'Comprehensive Multimodal Understanding',
+    ],
+    pros: [
+      'State-of-the-art reasoning quality',
+      'Full 1M token context window',
+    ],
+    cons: ['Preview stage model subject to quota limits'],
+    limits: {
+      rpm: 5,
+      tpm: 250000,
+      rpd: 100,
+    },
+  },
+
+  // ═══════════════════════════════════════════════════════════════════════════════
   // GEMINI 3.5 FLASH-LITE — Ultra-Fast High-Concurrency Tier
   // ═══════════════════════════════════════════════════════════════════════════════
   {
@@ -148,20 +349,21 @@ export const GEMINI_MODELS: ModelOption[] = [
     },
     supportsThinking: true,
     features: [
-      'High Free Tier Quota: 30 RPM & 4M TPM (up to 10M TPM enqueued)',
+      'High Free Tier Quota: 30 RPM & 2M TPM / 1,500 RPD',
       '1M Token Context Ingestion at minimal resource footprint',
       'Fast JSON extraction, tool calling, and data normalization',
-      'Adaptive reasoning and lightweight multimodal vision/audio processing',
+      'Dynamic Thinking Strategy: Defaults to minimal; auto-upgrades to medium on tool chains',
+      'Supports minimal, low, medium, and high thinking levels',
     ],
     pros: [
       'Double the request-per-minute throughput of standard Flash (30 RPM)',
-      '4x token-per-minute budget (4M TPM)',
+      'High 2M TPM token budget with 1M context',
       'Ideal for parallel subagent pipelines and high-volume background tasks',
     ],
     cons: ['Slightly lighter parameter scale for deeply abstract creative prose'],
     limits: {
       rpm: 30,
-      tpm: 4000000,
+      tpm: 2000000,
       rpd: 1500,
     },
   },
@@ -175,7 +377,7 @@ export const GEMINI_MODELS: ModelOption[] = [
     provider: 'gemini',
     status: 'ga',
     description:
-      'Lightweight, ultra-fast model built for high-concurrency routing, classification, summarization, and high-frequency production tasks.',
+      'Lightweight, ultra-fast model built for high-concurrency routing, classification, summarization, and high-frequency production tasks with sub-500ms TTFT.',
     specs: {
       contextWindow: '1,048,576 (1M)',
       maxOutput: '65,536 (64K)',
@@ -188,21 +390,21 @@ export const GEMINI_MODELS: ModelOption[] = [
     },
     supportsThinking: true,
     features: [
-      'High Free Tier Quota: 30 RPM & 4M TPM',
-      '1M Token Context Window',
-      'Ultra-low latency generation with reasoning support',
-      'Reliable schema adherence and structured extraction',
+      'Generous Free Tier Quota: 30 RPM, 4M TPM, 4,000 RPD',
+      '1M Token Context Window with sub-500ms initial token latency',
+      'Lightweight parsing and user query intent routing',
+      'Supports minimal, low, medium, and high thinking levels',
     ],
     pros: [
-      '30 RPM free rate limit prevents 429 bottlenecks on frequent queries',
+      '30 RPM / 4,000 RPD free rate limits prevent bottlenecks on frequent queries',
       'Massive 1M token ingestion capability',
-      'High speed for rapid conversational responses and tool calls',
+      'Ultra-fast token output for real-time conversational streaming',
     ],
     cons: ['Best suited for direct tasks rather than multi-layered reasoning'],
     limits: {
       rpm: 30,
       tpm: 4000000,
-      rpd: 1500,
+      rpd: 4000,
     },
   },
 
@@ -215,11 +417,11 @@ export const GEMINI_MODELS: ModelOption[] = [
     provider: 'gemini',
     status: 'ga',
     description:
-      'Google DeepMind flagship 31B dense multimodal instruction model available on Google AI Studio. Provides near-frontier coding, math, and general reasoning with open model transparent alignment.',
+      'Google DeepMind flagship 31B dense multimodal instruction model available on Google AI Studio. Provides near-frontier coding, math, and general reasoning with open model transparent alignment and 550M parameter vision encoder.',
     specs: {
-      contextWindow: '262,144 (262K)',
-      maxOutput: '32,768 (32K)',
-      modality: 'Multimodal (Text, Code, Image)',
+      contextWindow: '262,144 (256,000 / 256K)',
+      maxOutput: '32,768 (16,384 / 32K)',
+      modality: 'Multimodal (Text, Image 550M Vision, Tools)',
     },
     capabilities: {
       vision: true,
@@ -228,21 +430,21 @@ export const GEMINI_MODELS: ModelOption[] = [
     },
     supportsThinking: true,
     features: [
-      '262K Token Long-Context Window',
-      'Dense 31B parameter instruction-tuned weights',
-      'Multimodal image reasoning and visual comprehension',
-      'Open model transparent architecture with high safety alignment',
-      'High free rate limit: 30 RPM, 4M TPM',
+      '256,000 (262,144) Token Context Window',
+      'Dense 31B parameter instruction-tuned open weights',
+      'Built-in 550M parameter vision encoder for image understanding',
+      'Prompt-directed Chain-of-Thought reasoning inside <thought> tags',
+      'Native <system> prompt adherence and tool execution',
     ],
     pros: [
       'Dense architectural depth delivers rigorous logic and coding accuracy',
-      '262K context window handles large codebases and complex documents',
-      'Generous 30 RPM rate limit on Google AI Studio',
+      '256K context window handles large codebases and complex documents',
+      'Apache 2.0 open weights with full local deployment compatibility',
     ],
     cons: ['Native Google Search grounding not supported on Gemma architecture'],
     limits: {
-      rpm: 30,
-      tpm: 4000000,
+      rpm: 15,
+      tpm: 1000000,
       rpd: 1500,
     },
   },
@@ -256,11 +458,11 @@ export const GEMINI_MODELS: ModelOption[] = [
     provider: 'gemini',
     status: 'ga',
     description:
-      'Google Gemma 4 Mixture-of-Experts (MoE) model featuring 26B total parameters with 4B active parameters per token. Combines 26B-class reasoning with ultra-fast inference speed and high token efficiency.',
+      'Google Gemma 4 Mixture-of-Experts (MoE) model featuring 25.2B total parameters with 3.8B active per token (A4B). Combines 26B-class reasoning with 4B-class inference speed and sliding-window/global hybrid attention.',
     specs: {
-      contextWindow: '262,144 (262K)',
-      maxOutput: '32,768 (32K)',
-      modality: 'Multimodal (Text, Code, Image)',
+      contextWindow: '262,144 (256,000 / 256K)',
+      maxOutput: '32,768 (16,384 / 32K)',
+      modality: 'Multimodal (Text, Image comprehension)',
     },
     capabilities: {
       vision: true,
@@ -269,21 +471,21 @@ export const GEMINI_MODELS: ModelOption[] = [
     },
     supportsThinking: true,
     features: [
-      '262K Token Long-Context Window',
-      'Sparse Mixture-of-Experts (4B active parameter routing)',
-      'High-speed inference with minimal latency',
-      'Multimodal image understanding, reasoning, and code generation',
-      'High free rate limit: 30 RPM, 4M TPM',
+      '256,000 (262,144) Token Context Window',
+      'Sparse Mixture-of-Experts (3.8B active per token A4B routing)',
+      '4B-class inference speed with 26B-class domain reasoning',
+      'Sliding-window and global hybrid attention mechanism',
+      'Prompt-directed Chain-of-Thought reasoning inside <thought> tags',
     ],
     pros: [
-      'Ultra-fast generation speed due to 4B active parameter sparse routing',
-      '262K context window for comprehensive document ingestion',
-      '30 RPM / 4M TPM free tier quota',
+      'Ultra-fast generation speed due to sparse A4B routing',
+      '256K context window for comprehensive document ingestion',
+      '15 RPM / 1M TPM free tier quota on Google AI Studio',
     ],
     cons: ['Native Google Search grounding not supported on Gemma architecture'],
     limits: {
-      rpm: 30,
-      tpm: 4000000,
+      rpm: 15,
+      tpm: 1000000,
       rpd: 1500,
     },
   },

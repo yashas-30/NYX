@@ -3,7 +3,7 @@ import React, { useMemo } from 'react';
 import { Cloud } from '@phosphor-icons/react';
 import { AVAILABLE_MODELS } from '../../../shared/config/models';
 import { ProviderIcon } from '../../../shared/components/ui/ProviderIcon';
-import { useNyxStore } from '../../../shared/store/useNyxStore';
+import { useNyxStore } from '@src/stores/useNyxStore';
 
 export interface CloudProviderItem {
   id: string;
@@ -12,7 +12,12 @@ export interface CloudProviderItem {
 }
 
 export const CLOUD_PROVIDERS: CloudProviderItem[] = [
-  { id: 'gemini', name: 'Google Gemini', description: 'Gemini 2.5 Flash, Pro, Thinking & Vision' },
+  { id: 'all', name: 'All Providers', description: 'Explore all frontier cloud AI models' },
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    description: 'Gemini 3.8 Flash, 3.7 Flash, Thinking & Multimodal',
+  },
   {
     id: 'openrouter',
     name: 'OpenRouter',
@@ -23,8 +28,6 @@ export const CLOUD_PROVIDERS: CloudProviderItem[] = [
     name: 'NVIDIA NIM',
     description: 'Accelerated microservices for enterprise AI',
   },
-  { id: 'groq', name: 'Groq (LPU)', description: 'Ultra-fast LPU inference engine' },
-  { id: 'mistral', name: 'Mistral AI', description: 'Frontier European open & commercial models' },
 ];
 
 interface CloudProviderListProps {
@@ -38,15 +41,21 @@ export const CloudProviderList: React.FC<CloudProviderListProps> = ({
   onSelectProvider,
   searchQuery,
 }) => {
-  const apiKeys = useNyxStore((s) => s.apiKeys);
+  const apiKeys = useNyxStore((s: any) => s.apiKeys);
 
   // Group models by provider to get counts and search matches
   const providerModels = useMemo(() => {
     const map: Record<string, typeof AVAILABLE_MODELS> = {};
     for (const p of CLOUD_PROVIDERS) {
-      map[p.id] = AVAILABLE_MODELS.filter(
-        (m) => m.provider === p.id || (p.id === 'nvidia-nim' && m.provider === 'nvidia')
-      );
+      if (p.id === 'all') {
+        map['all'] = AVAILABLE_MODELS.filter((m) => m.provider !== 'nyx-native');
+      } else {
+        map[p.id] = AVAILABLE_MODELS.filter(
+          (m) =>
+            (m.provider === p.id || (p.id === 'nvidia-nim' && m.provider === 'nvidia')) &&
+            m.provider !== 'nyx-native'
+        );
+      }
     }
     return map;
   }, []);
@@ -77,7 +86,7 @@ export const CloudProviderList: React.FC<CloudProviderListProps> = ({
           No cloud providers matching &ldquo;{query}&rdquo;
         </div>
         <div className="text-xs text-muted-foreground max-w-[240px]">
-          Try searching for Gemini, OpenRouter, NVIDIA, Groq, or Mistral.
+          Try searching for Gemini, OpenRouter, or NVIDIA NIM.
         </div>
       </div>
     );
@@ -91,7 +100,15 @@ export const CloudProviderList: React.FC<CloudProviderListProps> = ({
 
         // Check if API key is configured
         const hasKey = Boolean(
-          (p.id === 'gemini' ? apiKeys?.['gemini'] || apiKeys?.['google'] : apiKeys?.[p.id])?.trim()
+          (p.id === 'all'
+            ? apiKeys?.['gemini'] ||
+              apiKeys?.['google'] ||
+              apiKeys?.['openrouter'] ||
+              apiKeys?.['nvidia-nim'] ||
+              apiKeys?.['nvidia']
+            : p.id === 'gemini'
+              ? apiKeys?.['gemini'] || apiKeys?.['google']
+              : apiKeys?.[p.id])?.trim()
         );
 
         return (
@@ -118,19 +135,14 @@ export const CloudProviderList: React.FC<CloudProviderListProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {/* API Key Status Dot */}
               <div
                 className={`w-1.5 h-1.5 rounded-full ${
-                  hasKey
-                    ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]'
-                    : 'bg-muted-foreground/30'
+                  hasKey ? 'bg-emerald-400' : 'bg-muted-foreground/30'
                 }`}
                 title={hasKey ? 'API Key Configured' : 'No API Key Configured'}
               />
-
-              {/* Model count */}
-              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-muted-foreground font-mono">
-                {count} {count === 1 ? 'model' : 'models'}
+              <span className="text-[11px] font-mono text-muted-foreground">
+                {count}
               </span>
             </div>
           </div>

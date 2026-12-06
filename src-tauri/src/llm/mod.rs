@@ -12,11 +12,9 @@ pub mod diffusers;
 pub mod ocr;
 pub mod gateway;
 pub mod router;
-
 pub use model_formats::ModelFormat;
 pub use gateway::{LiveQuotaLedger, DynamicModelRegistry, ModelRole, DynamicModelSpec, ProviderQuotaState};
 pub use router::{PrimaryIntent, RouteDecision, MediaDecision, classify_intent_dynamically};
-
 
 // ── Cloud Providers public API ───────────────────────────────────────────────
 pub use types::{

@@ -24,99 +24,204 @@ use crate::llm::types::{sanitize_messages_for_api, StreamChunkPayload, UnifiedRe
 /// Dedicated high-speed HTTP client for NVIDIA NIM API with HTTP/2 and TCP_NODELAY
 static NVIDIA_CLIENT: LazyLock<Client> = LazyLock::new(|| build_fast_http_client(64, 120));
 
-/// Normalizes model ID aliases for the 12 official NVIDIA NIM models
+/// Normalizes model ID aliases for NVIDIA NIM models
 pub fn normalize_nvidia_model(raw: &str) -> &str {
-    match raw {
+    let trimmed = raw.trim();
+    // If double prefixed like "nvidia/meta/...", strip the leading "nvidia/"
+    let clean = if trimmed.starts_with("nvidia/") && trimmed[7..].contains('/') {
+        &trimmed[7..]
+    } else {
+        trimmed
+    };
+
+    match clean {
         // 1. Kimi K3 (Moonshot AI)
         "moonshotai/kimi-k3" | "kimi-k3" | "kimi_k3" | "kimi k3" | "kimi" => "moonshotai/kimi-k3",
 
-        // 2. DeepSeek V4 Pro 0813 (DeepSeek AI)
+        // 2. DeepSeek V4 Flash 0731 (DeepSeek AI)
+        "deepseek-ai/deepseek-v4-flash-0731"
+        | "deepseek-v4-flash-0731"
+        | "deepseek-v4-flash" => "deepseek-ai/deepseek-v4-flash-0731",
+
+        // 2b. DeepSeek V4 Pro 0813 (DeepSeek AI)
         "deepseek-ai/deepseek-v4-pro-0813"
         | "deepseek-v4-pro-0813"
         | "deepseek-ai/deepseek-v4-pro"
         | "deepseek-v4-pro"
         | "deepseek-v4" => "deepseek-ai/deepseek-v4-pro-0813",
 
-        // 3. Nemotron 3.5 Lightning 30B A3B (NVIDIA)
+        // 3. DeepSeek R1 (DeepSeek AI)
+        "deepseek-ai/deepseek-r1" | "deepseek-r1" | "r1" => "deepseek-ai/deepseek-r1",
+
+        // 4. Nemotron 3.5 Lightning 30B A3B (NVIDIA)
         "nvidia/nemotron-3.5-lightning-30b-a3b"
         | "nemotron-3.5-lightning-30b-a3b"
         | "nemotron-3.5-lightning"
         | "nemotron-3.5" => "nvidia/nemotron-3.5-lightning-30b-a3b",
 
-        // 4. Muse Glimmer 30B (Meta)
+        // 5. Muse Glimmer 30B (Meta)
         "meta/muse-glimmer-30b"
         | "muse-glimmer-30b"
         | "nvidia/muse-glimmer-30b"
         | "muse-glimmer" => "meta/muse-glimmer-30b",
 
-        // 5. Laguna XS 2.1 (Poolside)
+        // 6. Laguna XS 2.1 (Poolside)
         "poolside/laguna-xs-2.1"
         | "laguna-xs-2.1"
         | "nvidia/laguna-xs-2.1"
         | "laguna-xs"
         | "laguna" => "poolside/laguna-xs-2.1",
 
-        // 6. Nemotron 3 Ultra 550B A55B (NVIDIA)
+        // 7. Nemotron 3 Ultra 550B A55B (NVIDIA)
         "nvidia/nemotron-3-ultra-550b-a55b"
         | "nemotron-3-ultra-550b-a55b"
         | "nemotron-3-ultra" => "nvidia/nemotron-3-ultra-550b-a55b",
 
-        // 7. Nemotron 3 Nano Omni 30B A3B Reasoning (NVIDIA)
+        // 8. Nemotron 3 Nano Omni 30B A3B Reasoning (NVIDIA)
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
         | "nemotron-3-nano-omni-30b-a3b-reasoning"
         | "nvidia/nemotron-3-nano-omni"
         | "nemotron-3-nano-omni"
         | "nemotron-3-nano-omni-reasoning" => "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
 
-        // 8. Gemma 4 31B IT (Google)
+        // 9. Gemma 4 31B IT (Google)
         "google/gemma-4-31b-it" | "gemma-4-31b-it" | "gemma-4-31b" | "gemma-4" => {
             "google/gemma-4-31b-it"
         }
 
-        // 9. Nemotron 3 Super 120B A12B (NVIDIA)
+        // 10. Nemotron 3 Super 120B A12B (NVIDIA)
         "nvidia/nemotron-3-super-120b-a12b"
         | "nemotron-3-super-120b-a12b"
         | "nemotron-3-super" => "nvidia/nemotron-3-super-120b-a12b",
 
-        // 10. GPT OSS 20B (OpenAI)
+        // 11. Llama 3.1 Nemotron 70B Instruct (NVIDIA)
+        "nvidia/llama-3.1-nemotron-70b-instruct"
+        | "llama-3.1-nemotron-70b-instruct"
+        | "llama-3.1-nemotron-70b" => "nvidia/llama-3.1-nemotron-70b-instruct",
+
+        // 12. Llama 3.3 70B Instruct (Meta)
+        "meta/llama-3.3-70b-instruct"
+        | "llama-3.3-70b-instruct"
+        | "llama-3.3-70b" => "meta/llama-3.3-70b-instruct",
+
+        // 13. Llama 3.1 405B Instruct (Meta)
+        "meta/llama-3.1-405b-instruct"
+        | "llama-3.1-405b-instruct"
+        | "llama-3.1-405b" => "meta/llama-3.1-405b-instruct",
+
+        // 14. GPT OSS 20B (OpenAI)
         "openai/gpt-oss-20b" | "gpt-oss-20b" => "openai/gpt-oss-20b",
 
-        // 11. Llama 3.2 90B Vision Instruct (Meta)
+        // 15. Llama 3.2 90B Vision Instruct (Meta)
         "meta/llama-3.2-90b-vision-instruct"
         | "llama-3.2-90b-vision-instruct"
         | "llama-3.2-90b-vision" => "meta/llama-3.2-90b-vision-instruct",
 
-        // 12. Llama 3.2 11B Vision Instruct (Meta)
+        // 16. Llama 3.2 11B Vision Instruct (Meta)
         "meta/llama-3.2-11b-vision-instruct"
         | "llama-3.2-11b-vision-instruct"
         | "llama-3.2-11b-vision" => "meta/llama-3.2-11b-vision-instruct",
+
+        // 17. Qwen 2.5 72B Instruct
+        "qwen/qwen2.5-72b-instruct" | "qwen2.5-72b-instruct" | "qwen-2.5-72b" => "qwen/qwen2.5-72b-instruct",
+
+        // 18. Mistral Large 2411 / Mistral Large 2
+        "mistralai/mistral-large-2-instruct"
+        | "mistral-large-2-instruct"
+        | "mistral-large-2"
+        | "mistralai/mistral-large-2411"
+        | "mistral-large-2411"
+        | "mistral-large" => "mistralai/mistral-large-2-instruct",
+
+        // 19. Codestral 22B Instruct
+        "mistralai/codestral-22b-instruct-v0.1"
+        | "codestral-22b-instruct-v0.1"
+        | "codestral-22b"
+        | "codestral" => "mistralai/codestral-22b-instruct-v0.1",
+
+        // 20. GLM 5.3 & GLM 5.3 Flash (Z-AI)
+        "z-ai/glm-5.3" | "glm-5.3" => "z-ai/glm-5.3",
+        "z-ai/glm-5.3-flash" | "glm-5.3-flash" => "z-ai/glm-5.3-flash",
+
+        // 21. Nemotron 3.5 Content Safety
+        "nvidia/nemotron-3.5-content-safety" | "nemotron-3.5-content-safety" => "nvidia/nemotron-3.5-content-safety",
+
+        // 22. Kimi K2.6 (Moonshot AI)
+        "moonshotai/kimi-k2.6" | "kimi-k2.6" => "moonshotai/kimi-k2.6",
+
+        // 23. DiffusionGemma 26B A4B IT (Google)
+        "google/diffusiongemma-26b-a4b-it" | "diffusiongemma-26b-a4b-it" | "diffusiongemma" => {
+            "google/diffusiongemma-26b-a4b-it"
+        }
+
+        // 24. Llama 3.1 Nemotron Ultra 253B (NVIDIA)
+        "nvidia/llama-3.1-nemotron-ultra-253b-v1"
+        | "llama-3.1-nemotron-ultra-253b-v1"
+        | "nemotron-ultra-253b" => "nvidia/llama-3.1-nemotron-ultra-253b-v1",
 
         other => other,
     }
 }
 
+/// Resolves the effective NVIDIA NIM API key across:
+/// 1. Explicit request payload key
+/// 2. NVIDIA_API_KEY / NVIDIA_NIM_API_KEY environment variables
+/// 3. OS secure keyring entry (com.nyx.desktop / nvidia-nim or nvidia)
+/// 4. Persistent AppData vault (vault.json)
+pub fn resolve_nvidia_key(req_key: &str) -> Result<String, String> {
+    let trimmed = req_key.trim();
+    if !trimmed.is_empty() && trimmed != "free" {
+        return Ok(trimmed.to_string());
+    }
+
+    if let Ok(env_k) = std::env::var("NVIDIA_API_KEY").or_else(|_| std::env::var("NVIDIA_NIM_API_KEY")) {
+        let env_trimmed = env_k.trim();
+        if !env_trimmed.is_empty() {
+            return Ok(env_trimmed.to_string());
+        }
+    }
+
+    // Keyring lookup: check "nvidia-nim", then "nvidia"
+    for service_key in &["nvidia-nim", "nvidia"] {
+        if let Ok(entry) = keyring::Entry::new(crate::commands::vault::SERVICE_NAME, service_key) {
+            if let Ok(key) = entry.get_password() {
+                let k_trimmed = key.trim();
+                if !k_trimmed.is_empty() {
+                    crate::commands::vault::sync_provider_env_var("nvidia-nim", Some(k_trimmed));
+                    return Ok(k_trimmed.to_string());
+                }
+            }
+        }
+    }
+
+    // Persistent file vault fallback
+    let file_vault = crate::commands::vault::load_file_vault();
+    if let Some(key) = file_vault.get("nvidia-nim").or_else(|| file_vault.get("nvidia")).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        crate::commands::vault::sync_provider_env_var("nvidia-nim", Some(key));
+        return Ok(key.to_string());
+    }
+
+    Err("NVIDIA NIM API key is required. Please set your NVIDIA NIM API key in Settings → API Keys or set the NVIDIA_API_KEY environment variable (free keys available at build.nvidia.com).".to_string())
+}
+
 /// Returns the full context window in tokens for NVIDIA NIM models
 pub fn get_default_context_window(model: &str) -> u32 {
-    match model {
-        // 1M Context Models
-        "moonshotai/kimi-k3"
-        | "deepseek-ai/deepseek-v4-pro-0813"
-        | "nvidia/nemotron-3.5-lightning-30b-a3b"
-        | "nvidia/nemotron-3-ultra-550b-a55b"
-        | "nvidia/nemotron-3-super-120b-a12b" => 1_048_576,
-
-        // 262K Context Models
-        "poolside/laguna-xs-2.1"
-        | "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
-        | "google/gemma-4-31b-it" => 262_144,
-
-        // 131K Context Models
-        "meta/muse-glimmer-30b"
-        | "openai/gpt-oss-20b"
-        | "meta/llama-3.2-90b-vision-instruct"
-        | "meta/llama-3.2-11b-vision-instruct" => 131_072,
-
-        _ => 131_072,
+    let lower = model.to_lowercase();
+    if lower.contains("kimi")
+        || lower.contains("deepseek")
+        || lower.contains("super-120b")
+        || lower.contains("ultra-550b")
+        || lower.contains("lightning-30b")
+    {
+        1_048_576
+    } else if lower.contains("laguna")
+        || lower.contains("nano-omni")
+        || lower.contains("gemma-4")
+        || lower.contains("qwen")
+    {
+        262_144
+    } else {
+        131_072
     }
 }
 
@@ -142,16 +247,7 @@ pub fn supports_structured_output(model: &str) -> bool {
 
 /// Builds request payload, headers, and URL for NVIDIA NIM API
 pub fn build_request(req: &UnifiedRequest) -> Result<(String, Value, HeaderMap), String> {
-    let api_key = if !req.api_key.trim().is_empty() && req.api_key.trim() != "free" {
-        req.api_key.trim().to_string()
-    } else {
-        std::env::var("NVIDIA_API_KEY")
-            .or_else(|_| std::env::var("NVIDIA_NIM_API_KEY"))
-            .unwrap_or_default()
-    };
-    if api_key.is_empty() {
-        return Err("NVIDIA NIM API key is required. Please set your NVIDIA NIM API key in Settings → API Keys or set the NVIDIA_API_KEY environment variable (free keys available at build.nvidia.com).".to_string());
-    }
+    let api_key = resolve_nvidia_key(&req.api_key)?;
 
     let mut headers = HeaderMap::new();
     headers.insert("Content-Type", HeaderValue::from_static("application/json"));
@@ -210,11 +306,21 @@ pub fn build_request(req: &UnifiedRequest) -> Result<(String, Value, HeaderMap),
         }
     }
 
-    // Attach response_format for models supporting structured schema output
-    if supports_structured_output(normalized_model) {
-        if let Some(ref rf) = req.response_format {
-            body["response_format"] = rf.clone();
-        }
+    // Attach response_format for structured schema output
+    if let Some(ref rf) = req.response_format {
+        body["response_format"] = rf.clone();
+    }
+
+    if let Some(ref stop) = req.stop {
+        body["stop"] = json!(stop);
+    }
+
+    if let Some(fp) = req.frequency_penalty {
+        body["frequency_penalty"] = json!(fp);
+    }
+
+    if let Some(pp) = req.presence_penalty {
+        body["presence_penalty"] = json!(pp);
     }
 
     let raw_endpoint = req
@@ -242,6 +348,13 @@ pub fn parse_sse_event(data: &str) -> Vec<StreamChunkPayload> {
         Ok(v) => v,
         Err(_) => return events,
     };
+
+    // Capture inline error events from NVIDIA NIM SSE streams
+    if let Some(err) = val.get("error") {
+        let msg = err.get("message").and_then(|m| m.as_str()).unwrap_or("NVIDIA NIM streaming error");
+        events.push(StreamChunkPayload::error(msg.to_string()));
+        return events;
+    }
 
     if let Some(choices) = val.get("choices").and_then(|c| c.as_array()) {
         if let Some(choice) = choices.first() {
@@ -353,8 +466,8 @@ pub async fn execute_stream(
         let status = resp.status();
         let body_text = resp.text().await.unwrap_or_default();
 
-        // 1. Handle 429 rate limit with progressive exponential backoff (2s, 4s, 6s)
-        if status.as_u16() == 429 && attempts < max_attempts {
+        // 1. Handle 429 rate limit or 503 service unavailable with progressive exponential backoff (2s, 4s, 6s)
+        if (status.as_u16() == 429 || status.as_u16() == 503) && attempts < max_attempts {
             let wait_duration = tokio::time::Duration::from_secs(attempts * 2);
             tokio::time::sleep(wait_duration).await;
             continue;
@@ -483,7 +596,32 @@ fn extract_nvidia_error(text: &str) -> Option<String> {
 
 /// Checks API key validity for NVIDIA NIM with 60-second caching and 429 tolerance
 pub async fn check_quota(api_key: Option<String>) -> Result<QuotaResponse, String> {
-    let key = api_key.unwrap_or_default();
+    let key = match api_key {
+        Some(explicit) => {
+            let trimmed = explicit.trim();
+            if trimmed.is_empty() {
+                return Ok(QuotaResponse {
+                    status: "invalid".to_string(),
+                    valid: false,
+                    provider: "nvidia-nim".to_string(),
+                    message: "NVIDIA NIM API key cannot be empty".to_string(),
+                });
+            }
+            trimmed.to_string()
+        }
+        None => match resolve_nvidia_key("") {
+            Ok(k) => k,
+            Err(_) => {
+                return Ok(QuotaResponse {
+                    status: "invalid".to_string(),
+                    valid: false,
+                    provider: "nvidia-nim".to_string(),
+                    message: "No NVIDIA NIM API key configured. Add your key in Settings → API Keys.".to_string(),
+                });
+            }
+        },
+    };
+
     if let Some(err) = validate_key_format("nvidia-nim", &key) {
         return Ok(QuotaResponse {
             status: "invalid".to_string(),
@@ -517,13 +655,27 @@ pub async fn check_quota(api_key: Option<String>) -> Result<QuotaResponse, Strin
         .send()
         .await;
 
-    // Treat 200 and 429 (rate limit on key auth endpoint) as valid=true
-    let valid = resp
-        .map(|r| {
-            let s = r.status();
-            s.is_success() || s.as_u16() == 429
-        })
-        .unwrap_or(false);
+    let (valid, message) = match resp {
+        Ok(r) => {
+            let status = r.status();
+            if status.is_success() {
+                let text = r.text().await.unwrap_or_default();
+                if let Ok(val) = serde_json::from_str::<Value>(&text) {
+                    let count = val.get("data").and_then(|d| d.as_array()).map(|a| a.len()).unwrap_or(0);
+                    (true, format!("NVIDIA NIM API key active ({} enterprise microservice models available).", count))
+                } else {
+                    (true, "NVIDIA NIM API key is active.".to_string())
+                }
+            } else if status.as_u16() == 429 {
+                (true, "NVIDIA NIM API key is active (rate limit ping).".to_string())
+            } else {
+                let text = r.text().await.unwrap_or_default();
+                let err_msg = extract_nvidia_error(&text).unwrap_or_else(|| "Invalid API key".to_string());
+                (false, format!("NVIDIA NIM key error ({}): {}", status, err_msg))
+            }
+        }
+        Err(e) => (false, format!("Network error connecting to NVIDIA NIM: {}", e)),
+    };
 
     if let Ok(mut cache) = KEY_VALIDATION_CACHE.lock() {
         cache.insert(cache_key, (valid, std::time::Instant::now()));
@@ -533,11 +685,7 @@ pub async fn check_quota(api_key: Option<String>) -> Result<QuotaResponse, Strin
         status: if valid { "ok".into() } else { "invalid".into() },
         valid,
         provider: "nvidia-nim".into(),
-        message: if valid {
-            "NVIDIA NIM API key is active.".into()
-        } else {
-            "NVIDIA NIM API key appears invalid. Check build.nvidia.com.".into()
-        },
+        message,
     })
 }
 
@@ -648,5 +796,21 @@ mod tests {
         assert_eq!(tool_events[1].event_type, "tool_call");
         assert_eq!(tool_events[1].content, Some("{\"query\":\"nyx\"}".to_string()));
         assert_eq!(tool_events[2].event_type, "tool_call_complete");
+    }
+
+    #[test]
+    fn test_resolve_nvidia_key() {
+        let explicit = "nvapi-explicit-test-key-12345";
+        let res = resolve_nvidia_key(explicit);
+        assert_eq!(res.unwrap(), explicit);
+    }
+
+    #[test]
+    fn test_parse_sse_inline_error() {
+        let err_chunk = r#"{"error":{"message":"Service temporarily overloaded","type":"service_unavailable","code":503}}"#;
+        let events = parse_sse_event(err_chunk);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type, "error");
+        assert_eq!(events[0].error, Some("Service temporarily overloaded".to_string()));
     }
 }

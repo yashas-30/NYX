@@ -40,21 +40,20 @@ const GITHUB_ORG_MAP: Record<string, string> = {
 
 export function HfAuthorAvatar({ creator, avatarUrl, size = 40 }: HfAuthorAvatarProps) {
   const lower = (creator || 'community').toLowerCase().trim();
-  const ghUser = GITHUB_ORG_MAP[lower] || creator.trim();
+  const mappedGhUser = GITHUB_ORG_MAP[lower];
 
-  // Determine avatar image URLs to try in order
+  // Try HF avatar first, then direct GitHub avatar CDN only for known mapped orgs
   const urlsToTry = React.useMemo(() => {
     const urls: string[] = [];
     if (avatarUrl) {
       const fullHfUrl = avatarUrl.startsWith('http') ? avatarUrl : `https://huggingface.co${avatarUrl}`;
       urls.push(fullHfUrl);
     }
-    // GitHub avatar URL (extremely reliable for HF creators)
-    urls.push(`https://github.com/${ghUser}.png?size=${size * 2}`);
-    // Unavatar service fallback
-    urls.push(`https://unavatar.io/github/${ghUser}`);
+    if (mappedGhUser) {
+      urls.push(`https://avatars.githubusercontent.com/${encodeURIComponent(mappedGhUser)}?size=${size * 2}`);
+    }
     return urls;
-  }, [avatarUrl, ghUser, size]);
+  }, [avatarUrl, mappedGhUser, size]);
 
   const [urlIndex, setUrlIndex] = useState(0);
   const [hasFailed, setHasFailed] = useState(false);

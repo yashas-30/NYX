@@ -106,7 +106,6 @@ export const useModelStore = create<ModelState>((set, get) => {
           .filter(
             (m: any) =>
               (!m.status || m.status === 'completed') &&
-              m.model_type !== 'vision' &&
               !m.name?.toLowerCase().includes('mmproj') &&
               !m.id?.toLowerCase().includes('mmproj') &&
               !isCompanionSupportFile(m.name) &&

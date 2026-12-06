@@ -1,15 +1,114 @@
 import { useState, useEffect, useRef } from 'react';
 
 /**
+ * Slices a string safely without splitting UTF-16 surrogate pairs (e.g. emojis or astral plane symbols).
+ */
+export function safeSlice(str: string, length: number): string {
+  if (length <= 0) return '';
+  if (length >= str.length) return str;
+  // If the character immediately preceding the boundary is a high surrogate (0xD800-0xDBFF),
+  // advance by 1 to include the trailing low surrogate (0xDC00-0xDFFF).
+  const lastCode = str.charCodeAt(length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff && length < str.length) {
+    return str.slice(0, length + 1);
+  }
+  return str.slice(0, length);
+}
+
+/**
  * Balance unclosed markdown code fences so ReactMarkdown / syntax highlighters
  * don't crash, flicker, or shift layout mid-stream.
  */
-function balanceCodeFences(str: string): string {
-  const fences = str.match(/```/g);
-  if (fences && fences.length % 2 !== 0) {
-    return str + '\n```';
+export function balanceCodeFences(str: string): string {
+  const backtickFences = str.match(/```/g);
+  if (backtickFences && backtickFences.length % 2 !== 0) {
+    return str.endsWith('\n') ? str + '```' : str + '\n```';
+  }
+  const tildeFences = str.match(/~~~/g);
+  if (tildeFences && tildeFences.length % 2 !== 0) {
+    return str.endsWith('\n') ? str + '~~~' : str + '\n~~~';
   }
   return str;
+}
+
+/**
+ * Splits markdown content into completed blocks (paragraphs/code-fences) and an active trailing block.
+ * Blocks are separated by double newlines outside of unclosed code fences or by closed code fence boundaries.
+ */
+export function splitMarkdownBlocks(markdown: string): {
+  completedBlocks: string[];
+  activeBlock: string;
+} {
+  if (!markdown) {
+    return { completedBlocks: [], activeBlock: '' };
+  }
+
+  const lines = markdown.split(/\r?\n/);
+  const blocks: string[] = [];
+  let currentLines: string[] = [];
+  let inCodeFence = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trimStart();
+
+    if (inCodeFence) {
+      currentLines.push(line);
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+        inCodeFence = false;
+        blocks.push(currentLines.join('\n'));
+        currentLines = [];
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      if (currentLines.length > 0) {
+        blocks.push(currentLines.join('\n'));
+        currentLines = [];
+      }
+      inCodeFence = true;
+      currentLines.push(line);
+      continue;
+    }
+
+    if (trimmed === '') {
+      if (currentLines.length > 0) {
+        blocks.push(currentLines.join('\n'));
+        currentLines = [];
+      }
+    } else {
+      currentLines.push(line);
+    }
+  }
+
+  if (currentLines.length > 0) {
+    blocks.push(currentLines.join('\n'));
+  }
+
+  if (blocks.length === 0) {
+    return { completedBlocks: [], activeBlock: '' };
+  }
+
+  const endsWithClosedFence =
+    !inCodeFence && /(?:```|~~~)[ \t]*\r?\n?$/.test(markdown.trimEnd());
+  const endsWithBlankLine = !inCodeFence && /\n[ \t]*\r?\n$/.test(markdown);
+
+  if (endsWithClosedFence || endsWithBlankLine) {
+    return {
+      completedBlocks: blocks,
+      activeBlock: '',
+    };
+  }
+
+  if (blocks.length === 1) {
+    return { completedBlocks: [], activeBlock: blocks[0] };
+  }
+
+  return {
+    completedBlocks: blocks.slice(0, -1),
+    activeBlock: blocks[blocks.length - 1],
+  };
 }
 
 /**
@@ -24,21 +123,21 @@ function balanceCodeFences(str: string): string {
  */
 function getCharIntervalMs(backlog: number): number {
   if (backlog <= 5) {
-    return 24;
+    return 20;
   }
   if (backlog <= 20) {
-    return 24 - (backlog - 5) * 0.4;
+    return 20 - (backlog - 5) * 0.4;
   }
   if (backlog <= 50) {
-    return 18 - (backlog - 20) * 0.2;
+    return 14 - (backlog - 20) * 0.2;
   }
   if (backlog <= 80) {
-    return 12 - (backlog - 50) * 0.2;
+    return 8 - (backlog - 50) * 0.15;
   }
   if (backlog <= 150) {
-    return Math.max(3, 6 - (backlog - 80) * 0.05);
+    return Math.max(2, 4 - (backlog - 80) * 0.03);
   }
-  return 2;
+  return 1;
 }
 
 /**
@@ -125,7 +224,16 @@ export function useSmoothTypewriter(text: string, isStreaming: boolean): string 
       const charIntervalMs = getCharIntervalMs(backlog);
 
       let charsToAdvance = 0;
-      const stepSize = backlog > 80 ? Math.max(1, Math.floor(backlog / 40)) : 1;
+      // Adaptive dynamic scaling: smoothly accelerates when backlog grows
+      // so streaming never lags behind fast local/cloud models.
+      const stepSize =
+        backlog > 160
+          ? Math.max(8, Math.floor(backlog / 8))
+          : backlog > 80
+            ? Math.max(3, Math.floor(backlog / 25))
+            : backlog > 50
+              ? 2
+              : 1;
 
       // Consume accumulator time by advancing character-by-character
       while (accumulator >= charIntervalMs && currentLen + charsToAdvance < targetLen) {
@@ -133,9 +241,10 @@ export function useSmoothTypewriter(text: string, isStreaming: boolean): string 
         charsToAdvance += stepSize;
       }
 
-      // If just starting out from 0 with backlog, immediately type the first character for snappy response
+      // If just starting out from 0 with backlog, immediately show the first "word" (~8 chars)
+      // for a snappy response feel — comparable to Claude's first-token UX.
       if (charsToAdvance === 0 && currentLen === 0 && targetLen > 0) {
-        charsToAdvance = 1;
+        charsToAdvance = Math.min(8, targetLen);
         accumulator = 0;
       }
 
@@ -178,6 +287,6 @@ export function useSmoothTypewriter(text: string, isStreaming: boolean): string 
     return text || '';
   }
 
-  const sliced = text.slice(0, displayedLength);
+  const sliced = safeSlice(text, displayedLength);
   return balanceCodeFences(sliced);
 }

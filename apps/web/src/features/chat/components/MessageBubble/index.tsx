@@ -1,5 +1,6 @@
-import React, { memo, useRef, useMemo, useState, useCallback } from 'react';
-import { motion } from 'framer-motion';
+import React, { memo, useRef, useMemo, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { Loader2, Square, Shield, Zap, Presentation, Tv, FileDown } from 'lucide-react';
 import { CheckIcon as Check, XIcon as X } from '@animateicons/react/lucide';
 import { ChatMessage, ToolCall } from '@src/infrastructure/types';
@@ -9,21 +10,21 @@ import { useAppStore } from '@src/stores/useAppStore';
 import { stripResponsePreamble, extractThinkingAndContent } from '../../utils/streamFilter';
 
 import { ThinkingBlock } from '../ThinkingBlock';
-import { FourDotsWaveLoader } from '../FourDotsWaveLoader';
+import { TwinOrbit } from '@src/components/loading-ui/twin-orbit';
+import { WanderingEyes } from '@src/components/loading-ui/wandering-eyes';
+import { AnalyzingImage } from '@src/components/loading-ui/analyzing-image';
+import { DuckyIcon, DuckyVariant } from '@src/components/loading-ui/DuckyIcon';
+import { ChubbyDuckMascot } from '@src/components/mascot/ChubbyDuckMascot';
 import { StreamingCursor } from '../ChatMessageList';
 import { MarkdownContent, replaceCodeBlockInContent } from '../ChatMessageList';
 import { MessageActions } from '../ChatMessageList';
-import { FeedbackButtons } from '../ChatMessageList';
 import { FileAttachment } from '../ChatMessageList';
 import { ImageAttachment } from '../ChatMessageList';
 
-import { MessageHeader } from './MessageHeader';
 import { CollapsibleUserText } from './CollapsibleUserText';
-import { ErrorRenderer } from './ErrorRenderer';
+import { ErrorRenderer, classifyErrorMessage } from './ErrorRenderer';
 import { ToolCallRenderer } from './ToolCallRenderer';
-import { AgentActivityTracker } from './AgentActivityTracker';
 import { ImageArtifactCard } from '../ImageArtifactCard';
-import { ImageLightbox } from '../ImageLightbox';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -94,70 +95,6 @@ function parseMessageContent(
       .trim();
 
     parsedContent = stripResponsePreamble(parsedContent);
-
-    // Transform broken ASCII scatter plots and axis charts (* -- -- -- + Year 5 Year 10) into clean Markdown tables
-    if (
-      parsedContent.includes('Accumulated Capital') ||
-      /Year\s+\d+\s+Year\s+\d+/i.test(parsedContent) ||
-      /(?:\*\s*\||\|\s*\*|\+\-\-\-+)/.test(parsedContent)
-    ) {
-      parsedContent = parsedContent.replace(
-        /(?:Accumulated Capital|\$\d+[\s*|\-+]+|Year\s+\d+[\s\d-]+){3,}/g,
-        (match) => {
-          // Extract currency values ($1,200,000, $1,000,000, etc) and year markers
-          const amounts = match.match(/\$\d{1,3}(?:,\d{3})*/g) || [
-            '$0',
-            '$200,000',
-            '$400,000',
-            '$600,000',
-            '$800,000',
-            '$1,000,000',
-          ];
-          const years = match.match(/Year\s+\d+/gi) || [
-            'Year 5',
-            'Year 10',
-            'Year 15',
-            'Year 20',
-            'Year 25',
-            'Year 30',
-            'Year 35',
-            'Year 40',
-          ];
-
-          let tableMarkdown =
-            '\n\n| Growth Timeline | Estimated Capital ($) | Compounding Milestone |\n| :--- | :--- | :--- |\n';
-          const maxLen = Math.max(years.length, 5);
-          for (let i = 0; i < maxLen; i++) {
-            const y = years[i] || `Period ${i + 1}`;
-            const val = amounts[amounts.length - 1 - i] || amounts[i] || '$100,000+';
-            const icon =
-              i > 4 ? '🔥 Target Achieved' : i > 2 ? '📈 Compounding Phase' : '🌱 Early Growth';
-            tableMarkdown += `| **${y}** | \`${val}\` | ${icon} |\n`;
-          }
-          return tableMarkdown + '\n';
-        }
-      );
-
-      // Cleanup remaining stray axis artifacts
-      parsedContent = parsedContent
-        .replace(/--\s*--\s*--\s*--[|-]+/g, '')
-        .replace(/\*\s*\|\s*\|\s*\*/g, '')
-        .replace(/\n{3,}/g, '\n\n');
-    }
-
-    // Clean up any ASCII box art or pipe-wall frames safely without corrupting text or syntax
-    if (
-      /[┌┐└┘├┤│─▼▲]/.test(parsedContent) ||
-      parsedContent.includes('+---') ||
-      /\|{2,}/.test(parsedContent)
-    ) {
-      parsedContent = parsedContent
-        .replace(/[┌┐└┘├┤│─▼▲]+/g, '')
-        .replace(/\+---+/g, '')
-        .replace(/\|{2,}/g, '\n\n')
-        .replace(/\|\s*PHASE\s*(\d+)[:\s]*([^|]+)\|/gi, '\n#### 🚀 Phase $1: $2\n')
-        .replace(/\|\s*\[\s*\]\s*([^|]+)\|/g, '- [ ] $1\n');
-    }
   }
 
   if (!isUser) {
@@ -182,7 +119,7 @@ export const MessageBubble = memo<MessageBubbleProps>(
     isStreaming,
     onCopy,
     copiedId,
-    submitReward,
+    submitReward: _submitReward,
     onEdit,
     onSubmitPrompt,
     onRegenerate,
@@ -194,6 +131,7 @@ export const MessageBubble = memo<MessageBubbleProps>(
     approveTool,
     rejectTool,
     onPinToggle,
+    onOpenLightbox,
     hasSupersededArtifact,
   }) => {
     const isUser = msg.role === 'user';
@@ -214,20 +152,10 @@ export const MessageBubble = memo<MessageBubbleProps>(
         ));
     // If the user explicitly toggled Reasoning OFF, do NOT force reasoning state unless the model actually emitted reasoning tokens
     const reasoningEnabled =
-      storeReasoningEnabled !== false
-        ? storeReasoningEnabled || isReasoningModel(msg.model || activeModel) || hasReasoningTokens
-        : hasReasoningTokens;
-    const [lightboxState, setLightboxState] = useState<{
-      isOpen: boolean;
-      url: string;
-      prompt: string;
-      engine?: string;
-    }>({
-      isOpen: false,
-      url: '',
-      prompt: '',
-      engine: '',
-    });
+      storeReasoningEnabled === false
+        ? hasReasoningTokens
+        : Boolean(storeReasoningEnabled && (isReasoningModel(msg.model || activeModel) || hasReasoningTokens));
+    const [sideRailRef] = useAutoAnimate<HTMLElement>({ duration: 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
 
     const userPromptText = useMemo(() => {
       if (!previousMsg) return '';
@@ -238,6 +166,74 @@ export const MessageBubble = memo<MessageBubbleProps>(
           .join('\n');
       }
       return String(previousMsg.content || '');
+    }, [previousMsg]);
+
+    const isStopped = useMemo(() => {
+      if (msg.status === 'stopped') return true;
+      if (!isUser && (msg.metadata?.stoppedBy === 'user' || msg.metadata?.stoppedBy === 'model')) return true;
+      return false;
+    }, [msg.status, msg.metadata, isUser]);
+
+    const isError = useMemo(() => {
+      if (msg.status === 'error') return true;
+      if (!isUser && typeof msg.content === 'string' && msg.content.length > 0) {
+        const { isDailyQuota, isRateLimit, isModelNotFound } = classifyErrorMessage(msg.content);
+        if (isDailyQuota || isRateLimit || isModelNotFound) return true;
+        if (
+          msg.content.startsWith('Error:') ||
+          msg.content.startsWith('LiteLLM Gateway request failed') ||
+          msg.content.includes('Model request failed')
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }, [msg.status, msg.content, isUser]);
+
+    const duckyVariant: DuckyVariant = useMemo(() => {
+      if (isStopped) {
+        return 'stopped';
+      }
+      if (isError) {
+        const { isDailyQuota, isRateLimit } = classifyErrorMessage(
+          typeof msg.content === 'string' ? msg.content : ''
+        );
+        if (isDailyQuota) return 'quota-exceeded';
+        if (isRateLimit) return 'rate-limit';
+      }
+      return 'default';
+    }, [isStopped, isError, msg.content]);
+
+    const isStoppedByModel = useMemo(() => {
+      if (!isStopped) return false;
+      if (msg.metadata?.stoppedBy === 'model') return true;
+      if (msg.metadata?.stoppedBy === 'user') return false;
+      const content = typeof msg.content === 'string' ? msg.content.toLowerCase() : '';
+      return (
+        content.includes('maximum token limit reached') ||
+        content.includes('safety filter triggered') ||
+        content.includes('recitation filter triggered') ||
+        content.includes('model stopped') ||
+        content.includes('finish_reason: length') ||
+        content.includes('finish_reason: content_filter')
+      );
+    }, [isStopped, msg.metadata, msg.content]);
+
+    const hasImageInput = useMemo(() => {
+      if (!previousMsg) return false;
+      if (Array.isArray(previousMsg.images) && previousMsg.images.length > 0) return true;
+      if (
+        Array.isArray(previousMsg.attachments) &&
+        previousMsg.attachments.some(
+          (att) =>
+            att?.type?.startsWith('image/') ||
+            att?.mimeType?.startsWith('image/') ||
+            /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(att?.name || '')
+        )
+      ) {
+        return true;
+      }
+      return false;
     }, [previousMsg]);
 
     const handleCodeChange = useCallback(
@@ -271,15 +267,76 @@ export const MessageBubble = memo<MessageBubbleProps>(
       return null;
     }
 
-    const { parsedReasoning, parsedContent } = parseMessageContent(msg, isUser, reasoningEnabled);
+    const { parsedReasoning, parsedContent } = useMemo(
+      () => parseMessageContent(msg, isUser, reasoningEnabled),
+      [msg, isUser, reasoningEnabled]
+    );
+    const hasResponseContent = Boolean(parsedContent && parsedContent.trim().length > 0);
+    const hasResponseStarted = Boolean(
+      hasResponseContent || (Boolean(msg.artifacts && msg.artifacts.length > 0))
+    );
+
+    const hasClosedThinkTag =
+      typeof msg.content === 'string' &&
+      /(?:<\/think>|<\/thought>|<\/thinking>|<\/reasoning>|<channel\|?>|<\|channel\|?>)/i.test(
+        msg.content
+      );
+
+    const isExplicitThinkingActive =
+      (msg as any).isThinking === true && !hasClosedThinkTag && !hasResponseContent;
+    const isExplicitThinkingEnded =
+      (msg as any).isThinking === false || hasClosedThinkTag || hasResponseContent;
+
+    const latestTool =
+      msg.toolCalls && msg.toolCalls.length > 0
+        ? msg.toolCalls[msg.toolCalls.length - 1]
+        : null;
+    const hasRunningTool = msg.toolCalls?.some((tc) => tc.status === 'running') ?? false;
+    const isRetrying = latestTool?.status === 'retrying';
 
     const isThinking =
+      !hasResponseContent &&
+      (isExplicitThinkingActive ||
+        (isStreaming &&
+          isLast &&
+          reasoningEnabled &&
+          !isExplicitThinkingEnded &&
+          !hasRunningTool &&
+          (isRetrying || (msg.status === 'loading' || msg.status === undefined))));
+
+    const isThinkingComplete =
+      (!isStreaming && msg.status !== 'loading') ||
+      isExplicitThinkingEnded ||
+      hasResponseContent ||
+      (!isThinking && !isExplicitThinkingActive && (hasResponseContent || hasRunningTool));
+
+    const isAnalyzingImage =
+      hasImageInput &&
       isStreaming &&
-      !parsedContent &&
+      isLast &&
       !parsedReasoning &&
-      (!msg.toolCalls || msg.toolCalls.length === 0) &&
-      (msg.status === 'loading' || msg.status === undefined) &&
-      reasoningEnabled;
+      !hasResponseContent &&
+      !isExplicitThinkingActive;
+
+    const isThinkingActive =
+      !isError &&
+      !isStopped &&
+      isStreaming &&
+      isLast &&
+      !isAnalyzingImage &&
+      !hasResponseContent &&
+      (isExplicitThinkingActive ||
+        (reasoningEnabled &&
+          (Boolean(parsedReasoning) ||
+            isThinking ||
+            (!isThinkingComplete && (!hasResponseContent || hasRunningTool || isRetrying)))));
+
+    const showThinking = Boolean(
+      !isError &&
+      !isStopped &&
+      (parsedReasoning ||
+        (reasoningEnabled && (isExplicitThinkingActive || (isThinking && !hasImageInput))))
+    );
 
     const isLoadingIcon =
       (msg.status === 'loading' || msg.status === undefined) && isStreaming && isLast;
@@ -292,36 +349,36 @@ export const MessageBubble = memo<MessageBubbleProps>(
         className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'} group`}
       >
         {isUser ? (
-          <div className="max-w-[85%] sm:max-w-[75%]">
-            <div className="py-3 px-4.5 bg-[#121214] hover:bg-[#161619] border border-white/10 rounded-2xl rounded-tr-xs transition-all shadow-sm text-zinc-100">
-              {msg.attachments && msg.attachments.length > 0 && (
+          <div className="max-w-[85%] sm:max-w-[75%] md:max-w-[65%] lg:max-w-[55%]">
+            <div className="py-3 px-4.5 bg-card hover:bg-card/90 border border-border rounded-2xl rounded-tr-xs transition-all shadow-sm text-foreground">
+              {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-3">
                   {msg.attachments.map((att, i) => (
                     <FileAttachment
                       key={i}
-                      name={att.name}
-                      size={att.size}
-                      type={att.type}
-                      mimeType={att.mimeType}
+                      name={att?.name}
+                      size={att?.size}
+                      type={att?.type}
+                      mimeType={att?.mimeType}
                     />
                   ))}
                 </div>
               )}
               <CollapsibleUserText content={msg.content as string} />
-              {msg.images && msg.images.length > 0 && (
+              {Array.isArray(msg.images) && msg.images.length > 0 && (
                 <div className="flex flex-wrap gap-2 mt-3">
                   {msg.images.map((img, i) => (
                     <ImageAttachment
                       key={i}
                       src={
-                        img.url ||
-                        (img.data
+                        img?.url ||
+                        (img?.data
                           ? img.data.startsWith('data:')
                             ? img.data
                             : `data:${img.mimeType || 'image/png'};base64,${img.data}`
                           : '')
                       }
-                      alt={img.name}
+                      alt={img?.name}
                     />
                   ))}
                 </div>
@@ -340,134 +397,183 @@ export const MessageBubble = memo<MessageBubbleProps>(
               onBranchChange={onBranchChange}
               isPinned={msg.isPinned}
               onPinToggle={onPinToggle}
+              timestamp={msg.timestamp}
             />
           </div>
         ) : (
-          <div className="flex flex-col w-full relative">
-            <MessageHeader
-              msg={msg}
-              activeModel={activeModel}
-              isStreaming={isStreaming}
-              isLast={isLast}
-              isSetupMessage={isSetupMessage}
-            />
-
-            <div className="flex w-full gap-3 items-start relative">
-              <div className="flex-1 min-w-0">
-                {isSetupMessage && <FourDotsWaveLoader />}
-
-                {msg.status === 'error' && (
-                  <ErrorRenderer
-                    content={msg.content as string}
-                    onRetry={onRegenerate ? () => onRegenerate(index) : undefined}
-                  />
-                )}
-
-                {msg.status === 'stopped' && (
-                  <p className="text-sm text-muted-foreground py-1 italic flex items-center gap-2">
-                    <Square size={10} className="text-muted-foreground" />
-                    Generation stopped by user.
-                  </p>
-                )}
-
-                {(!!parsedReasoning || (reasoningEnabled && isThinking)) && (
-                  <div className="pl-0">
-                    <ThinkingBlock
-                      content={parsedReasoning}
-                      isStarting={isThinking && !parsedReasoning}
-                      responseContent={parsedContent}
-                      thinkingTimeMs={msg.thinkingTimeMs}
-                      isComplete={
-                        (!isStreaming && msg.status !== 'loading') ||
-                        (!!parsedContent && parsedContent.length > 0) ||
-                        (!!msg.toolCalls && msg.toolCalls.length > 0)
-                      }
+          <div className="flex flex-col w-full relative pl-0 md:pl-20">
+            {/* Left avatar / status indicator: AnalyzingImage -> WanderingEyes (in place of TwinOrbit) -> TwinOrbit -> DuckyIcon (for errors/stopped) -> ChubbyDuckMascot (for success) */}
+            {!isSetupMessage && (
+              <div
+                className="mb-2 md:mb-0 md:absolute md:left-0 md:top-0 select-none shrink-0"
+                title={
+                  isStreaming && isLast && !isStopped && !isError
+                    ? isAnalyzingImage
+                      ? 'Analyzing image...'
+                      : isThinkingActive
+                      ? 'Thinking...'
+                      : 'Generating...'
+                    : duckyVariant === 'quota-exceeded'
+                    ? 'Daily Quota Exceeded'
+                    : duckyVariant === 'rate-limit'
+                    ? 'Rate Limit Exceeded'
+                    : duckyVariant === 'stopped'
+                    ? 'Generation Stopped'
+                    : isError
+                    ? 'Execution Engine Alert'
+                    : 'NYX Assistant (Hover to track, click to boop)'
+                }
+              >
+                {isStreaming && isLast && !isStopped && !isError ? (
+                  <div className="w-16 h-16 flex items-center justify-center text-muted-foreground">
+                    {isAnalyzingImage ? (
+                      <AnalyzingImage className="size-8 text-muted-foreground" />
+                    ) : isThinkingActive ? (
+                      <WanderingEyes className="h-6 w-14 text-muted-foreground shrink-0" />
+                    ) : (
+                      <TwinOrbit className="w-2 h-2" />
+                    )}
+                  </div>
+                ) : isError || isStopped ? (
+                  <div className="w-16 h-16 flex items-center justify-center">
+                    <DuckyIcon
+                      variant={duckyVariant}
+                      className="w-16 h-16"
+                      loop={true}
+                      autoplay={true}
+                      interactive={true}
+                    />
+                  </div>
+                ) : (
+                  <div className="w-16 h-16 flex items-center justify-center">
+                    <ChubbyDuckMascot
+                      size={60}
+                      className="w-15 h-15"
+                      title="NYX Assistant (Hover to track, click to boop)"
                     />
                   </div>
                 )}
+              </div>
+            )}
 
-                {isLoadingIcon &&
-                  !isThinking &&
-                  !parsedReasoning &&
-                  !parsedContent &&
-                  (!msg.toolCalls || msg.toolCalls.length === 0) && <FourDotsWaveLoader />}
+            {isSetupMessage && (
+              <span className="text-xs font-mono text-zinc-500 italic">
+                Initializing session…
+              </span>
+            )}
 
-                {msg.agentActivity && msg.agentActivity.length > 0 && (
-                  <AgentActivityTracker
-                    activities={msg.agentActivity}
-                    isStreaming={isStreaming && isLast}
-                  />
+            {/* Meta Rail: Thinking Card is FIRST (once response generation has started), followed by all Tool Cards */}
+            {((hasResponseStarted && showThinking) || Boolean(msg.toolCalls && msg.toolCalls.length > 0)) && (
+              <aside
+                ref={sideRailRef}
+                data-testid="message-side-rail"
+                className="mb-3 flex flex-col gap-2 w-full max-w-2xl z-10"
+              >
+                {/* 1. Thinking Block moves to right side rail once response generation has started */}
+                {hasResponseStarted && showThinking && (
+                  <motion.div
+                    key="side-rail-thinking"
+                    initial={{ opacity: 0, x: -16 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.25, ease: 'easeOut' }}
+                    className="w-full"
+                    data-testid="side-rail-thinking"
+                  >
+                    <ThinkingBlock
+                      content={parsedReasoning}
+                      isStarting={
+                        (isThinking || isExplicitThinkingActive) &&
+                        !parsedReasoning &&
+                        (!hasImageInput || isExplicitThinkingActive)
+                      }
+                      responseContent={parsedContent}
+                      thinkingTimeMs={msg.thinkingTimeMs}
+                      isComplete={isThinkingComplete}
+                    />
+                  </motion.div>
                 )}
 
-                {(parsedContent ||
-                  (msg.toolCalls && msg.toolCalls.length > 0) ||
-                  (msg.agentActivity && msg.agentActivity.length > 0)) && (
-                  <div className="pl-0">
-                    {msg.toolCalls &&
-                      msg.toolCalls.filter(
-                        (c) =>
-                          c.function?.name &&
-                          !(
-                            c.function.name === 'write_file' &&
-                            (!c.function.arguments || c.function.arguments === '{}')
-                          )
-                      ).length > 0 && (
-                        <div className="space-y-1">
-                          <ToolCallRenderer
-                            toolCalls={msg.toolCalls.filter(
-                              (c) =>
-                                c.function?.name &&
-                                !(
-                                  c.function.name === 'write_file' &&
-                                  (!c.function.arguments || c.function.arguments === '{}')
-                                )
-                            )}
-                            isStreaming={isStreaming}
-                            isLast={isLast}
-                          />
-                        </div>
-                      )}
+                {/* 2. Tool Cards (Web Search, Diagram, Presentation, etc.) BELOW Thinking */}
+                {msg.toolCalls && msg.toolCalls.length > 0 && (
+                  <div className="w-full" data-testid="side-rail-tools">
+                    <ToolCallRenderer
+                      toolCalls={msg.toolCalls}
+                      isStreaming={isStreaming}
+                      isLast={isLast}
+                    />
+                  </div>
+                )}
+              </aside>
+            )}
 
-                    {parsedContent && msg.status !== 'error' && !isSetupMessage && (
-                      <MarkdownContent
-                        content={parsedContent}
-                        blocks={(msg as any).blocks}
-                        isStreaming={isStreaming && isLast}
-                        citations={msg.citations}
-                        images={msg.images}
-                        videos={(msg as any).videos}
-                        audios={(msg as any).audios}
-                        artifacts={msg.artifacts}
-                        onOpenLightbox={(url?: string, prompt?: string, engine?: string) => {
-                          setLightboxState({
-                            isOpen: true,
-                            url: url || '',
-                            prompt: prompt || '',
-                            engine: engine || 'NYX Engine',
-                          });
-                        }}
-                        onArtifactClick={onArtifactClick as any}
-                        onOpenCodePanel={onOpenCodePanel}
-                        onCodeChange={handleCodeChange}
-                        onAskAiEdit={handleAskAiEdit}
-                        messageId={msg.id || (msg.timestamp ? String(msg.timestamp) : undefined)}
-                        userPrompt={userPromptText}
-                        hasSupersededArtifact={hasSupersededArtifact}
-                      />
-                    )}
+            {/* Central Response Area: 100% centered in the middle */}
+            <div className="w-full space-y-3">
+              {/* Thinking Block shows in the middle until response generation starts */}
+              <AnimatePresence mode="wait">
+                {!hasResponseStarted && !isError && !isStopped && showThinking && (
+                  <motion.div
+                    key="centered-thinking"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, x: 20, transition: { duration: 0.2, ease: 'easeIn' } }}
+                    transition={{ duration: 0.2, ease: 'easeOut' }}
+                    className="w-full"
+                    data-testid="centered-thinking"
+                  >
+                    <ThinkingBlock
+                      content={parsedReasoning}
+                      isStarting={
+                        (isThinking || isExplicitThinkingActive) &&
+                        !parsedReasoning &&
+                        (!hasImageInput || isExplicitThinkingActive)
+                      }
+                      responseContent={parsedContent}
+                      thinkingTimeMs={msg.thinkingTimeMs}
+                      isComplete={isThinkingComplete}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              {isError && (
+                <ErrorRenderer
+                  content={msg.content as string}
+                  onRetry={onRegenerate ? () => onRegenerate(index) : undefined}
+                />
+              )}
 
-                    <ImageLightbox
-                      isOpen={lightboxState.isOpen}
-                      imageUrl={lightboxState.url}
-                      prompt={lightboxState.prompt}
-                      engine={lightboxState.engine}
-                      onClose={() => setLightboxState((prev) => ({ ...prev, isOpen: false }))}
+              {isStopped && (
+                <p className="text-sm text-muted-foreground py-1 italic flex items-center gap-2">
+                  <Square size={12} className="text-muted-foreground" />
+                  {isStoppedByModel
+                    ? 'Model stopped generation.'
+                    : 'You stopped the response generation.'}
+                </p>
+              )}
+
+              {(Boolean(parsedContent) || (Boolean(msg.artifacts && msg.artifacts.length > 0))) &&
+                !isError &&
+                !isSetupMessage && (
+                   <div className="w-full min-w-0">
+                    <MarkdownContent
+                      content={parsedContent}
+                      blocks={(msg as any).blocks}
+                      isStreaming={isStreaming && isLast}
+                      citations={msg.citations}
+                      images={msg.images}
+                      videos={(msg as any).videos}
+                      audios={(msg as any).audios}
+                      artifacts={msg.artifacts}
+                      onOpenLightbox={onOpenLightbox}
+                      onArtifactClick={onArtifactClick as any}
+                      onOpenCodePanel={onOpenCodePanel}
+                      onCodeChange={handleCodeChange}
+                      onAskAiEdit={handleAskAiEdit}
+                      messageId={msg.id || (msg.timestamp ? String(msg.timestamp) : undefined)}
+                      userPrompt={userPromptText}
+                      hasSupersededArtifact={hasSupersededArtifact}
                     />
 
-                    {msg.citations && msg.citations.length > 0 && (
-                      // SourcesToggle is imported from parent — kept in ChatMessageList to avoid circular dep
-                      <SourcesTogglePlaceholder citations={msg.citations} />
-                    )}
+
 
                     {msg.pendingApproval && (
                       <ToolApprovalGate
@@ -479,7 +585,7 @@ export const MessageBubble = memo<MessageBubbleProps>(
                     )}
 
                     {!isStreaming && !isSetupMessage && (
-                      <>
+                      <div className="mt-3 flex items-center gap-2">
                         <MessageActions
                           index={index}
                           content={parsedContent || ''}
@@ -494,23 +600,23 @@ export const MessageBubble = memo<MessageBubbleProps>(
                           currentIndex={msg.currentIndex}
                           isPinned={msg.isPinned}
                           onPinToggle={onPinToggle}
+                          onBranchChange={onBranchChange}
                         />
-                        <FeedbackButtons msg={msg} submitReward={submitReward} />
-                      </>
+                      </div>
                     )}
                   </div>
                 )}
 
-                {!parsedContent &&
-                  !parsedReasoning &&
-                  (!msg.toolCalls || msg.toolCalls.length === 0) &&
-                  msg.status !== 'loading' &&
-                  msg.status !== 'error' && (
-                    <div className="text-muted-foreground text-xs italic py-1">
-                      Empty response from model.
-                    </div>
-                  )}
-              </div>
+              {!parsedContent &&
+                !parsedReasoning &&
+                (!msg.toolCalls || msg.toolCalls.length === 0) &&
+                (!msg.artifacts || msg.artifacts.length === 0) &&
+                msg.status !== 'loading' &&
+                msg.status !== 'error' && (
+                  <div className="text-muted-foreground text-xs italic py-1">
+                    Empty response from model.
+                  </div>
+                )}
             </div>
           </div>
         )}
@@ -527,13 +633,33 @@ export const MessageBubble = memo<MessageBubbleProps>(
     // Check message content and state changes
     if (prevProps.msg.content !== nextProps.msg.content) return false;
     if (prevProps.msg.reasoning !== nextProps.msg.reasoning) return false;
-    if (prevProps.msg.status !== nextProps.msg.status) return false;
     if (prevProps.msg.toolCalls?.length !== nextProps.msg.toolCalls?.length) return false;
-    if (prevProps.msg.attachments?.length !== nextProps.msg.attachments?.length) return false;
-    if (prevProps.msg.images?.length !== nextProps.msg.images?.length) return false;
-    if ((prevProps.msg as any).videos?.length !== (nextProps.msg as any).videos?.length)
+    if (
+      prevProps.msg.toolCalls &&
+      nextProps.msg.toolCalls &&
+      prevProps.msg.toolCalls.some(
+        (tc, idx) =>
+          tc.status !== nextProps.msg.toolCalls?.[idx]?.status ||
+          tc.result !== nextProps.msg.toolCalls?.[idx]?.result
+      )
+    ) {
       return false;
-    if (prevProps.msg.citations?.length !== nextProps.msg.citations?.length) return false;
+    }
+    const prevAttsLen = Array.isArray(prevProps.msg.attachments) ? prevProps.msg.attachments.length : 0;
+    const nextAttsLen = Array.isArray(nextProps.msg.attachments) ? nextProps.msg.attachments.length : 0;
+    if (prevAttsLen !== nextAttsLen) return false;
+
+    const prevImgsLen = Array.isArray(prevProps.msg.images) ? prevProps.msg.images.length : 0;
+    const nextImgsLen = Array.isArray(nextProps.msg.images) ? nextProps.msg.images.length : 0;
+    if (prevImgsLen !== nextImgsLen) return false;
+
+    const prevVidsLen = Array.isArray((prevProps.msg as any).videos) ? (prevProps.msg as any).videos.length : 0;
+    const nextVidsLen = Array.isArray((nextProps.msg as any).videos) ? (nextProps.msg as any).videos.length : 0;
+    if (prevVidsLen !== nextVidsLen) return false;
+
+    const prevCitsLen = Array.isArray(prevProps.msg.citations) ? prevProps.msg.citations.length : 0;
+    const nextCitsLen = Array.isArray(nextProps.msg.citations) ? nextProps.msg.citations.length : 0;
+    if (prevCitsLen !== nextCitsLen) return false;
     if (prevProps.msg.pendingApproval !== nextProps.msg.pendingApproval) return false;
     if (prevProps.msg.isPinned !== nextProps.msg.isPinned) return false;
     if (prevProps.activeModel !== nextProps.activeModel) return false;
@@ -557,31 +683,6 @@ MessageBubble.displayName = 'MessageBubble';
 // Internal sub-components (keep colocated — no circular dep risk)
 // ---------------------------------------------------------------------------
 
-/**
- * Thin wrapper so MessageBubble/index.tsx doesn't import SourcesToggle directly
- * (which lives in ChatMessageList to avoid a circular dep chain). The parent
- * ChatMessageList will pass SourcesToggle as a prop in a future cleanup; for now,
- * this delegates to the re-exported version via dynamic import.
- */
-const SourcesTogglePlaceholder: React.FC<{ citations: any[] }> = ({ citations }) => {
-  if (!citations || citations.length === 0) return null;
-  return (
-    <div className="flex flex-wrap gap-1.5 mt-2 pt-2 border-t border-border/40">
-      {citations.slice(0, 8).map((cite, i) => (
-        <a
-          key={cite.id ?? i}
-          href={cite.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/50 transition-colors"
-        >
-          <span className="text-primary font-bold">[{i + 1}]</span>
-          <span className="truncate max-w-[140px]">{cite.title || cite.source || cite.url}</span>
-        </a>
-      ))}
-    </div>
-  );
-};
 
 const ToolApprovalGate: React.FC<{
   msg: ChatMessage;
@@ -605,19 +706,19 @@ const ToolApprovalGate: React.FC<{
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h4 className="text-sm font-bold text-foreground tracking-tight flex items-center gap-2">
-              <span>Agent Tool Authorization</span>
+              <span>Tool Authorization</span>
               <span className="text-[9px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-mono font-bold uppercase tracking-wider border border-border">
                 Action Gate
               </span>
             </h4>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Agent requests permission to execute the following tool operation:
+            The model requests permission to execute the following tool operation:
           </p>
 
           <div className="mt-3.5 bg-background border border-border rounded-lg p-3 font-mono">
             <div className="text-[11px] text-foreground font-bold mb-2 flex items-center gap-2">
-              <Zap size={12} className="text-primary" />
+              <Zap size={14} className="text-primary" />
               <span>{approval.tool}</span>
             </div>
             <pre className="text-[11px] text-muted-foreground whitespace-pre-wrap bg-muted/40 p-2.5 rounded border border-border/40 max-h-[200px] overflow-y-auto">
@@ -635,7 +736,7 @@ const ToolApprovalGate: React.FC<{
               }}
               className="px-4 py-2 rounded-lg border border-destructive/20 text-destructive bg-destructive/10 hover:bg-destructive/20 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
             >
-              <X size={14} />
+              <X size={16} />
               Reject Action
             </button>
             <button
@@ -645,7 +746,7 @@ const ToolApprovalGate: React.FC<{
               }}
               className="px-5 py-2 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold cursor-pointer transition-colors flex items-center gap-2"
             >
-              <Check size={14} />
+              <Check size={16} />
               Approve &amp; Execute
             </button>
           </div>
