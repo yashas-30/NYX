@@ -19,17 +19,13 @@ describe('Data & Storage - Chat History & Cache Clearing', () => {
         {
           id: 'test-session-2',
           title: 'Session 2',
-          messages: [
-            { id: 'm3', role: 'user', content: 'How are you?', timestamp: Date.now() },
-          ],
+          messages: [{ id: 'm3', role: 'user', content: 'How are you?', timestamp: Date.now() }],
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
       ],
       activeSid: 'test-session-1',
-      folders: [
-        { id: 'f1', name: 'Work', createdAt: Date.now() },
-      ],
+      folders: [{ id: 'f1', name: 'Work', createdAt: Date.now() }],
     });
     localStorage.setItem('nyx-chat-sessions', JSON.stringify([{ id: 'test-session-1' }]));
   });

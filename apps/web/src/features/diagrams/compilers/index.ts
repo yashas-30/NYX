@@ -28,10 +28,7 @@ import {
   compileSequenceDiagram,
   compileTimelineGantt,
 } from './flowCompilers';
-import {
-  compileDataFlowPipeline,
-  compileDataModelSchema,
-} from './modelCompilers';
+import { compileDataFlowPipeline, compileDataModelSchema } from './modelCompilers';
 import {
   compileFishboneDiagram,
   compileKanbanBoard,
@@ -65,11 +62,15 @@ export function compileEditorialDiagram(req: CompileDiagramRequest): string {
     } else if (/\b(?:percentage|share|proportion|pie|donut|breakdown\s*of)\b/i.test(combined)) {
       reqType = 'pie';
     } else if (
-      /\b(?:over\s*time|trend|history|historical|growth\s*rate|trajectory|monthly|annual)\b/i.test(combined)
+      /\b(?:over\s*time|trend|history|historical|growth\s*rate|trajectory|monthly|annual)\b/i.test(
+        combined
+      )
     ) {
       reqType = 'line';
     } else if (
-      /\b(?:steps?|workflow|how\s*it\s*works|process|decision|user\s*flow|algorithm)\b/i.test(combined)
+      /\b(?:steps?|workflow|how\s*it\s*works|process|decision|user\s*flow|algorithm)\b/i.test(
+        combined
+      )
     ) {
       reqType = 'flowchart';
     } else if (/\b(?:timeline|roadmap|chronology|milestone|schedule)\b/i.test(combined)) {

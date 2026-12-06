@@ -155,7 +155,12 @@ function buildIframeSrcDoc(code: string, lang: string): string {
     </script>
   `;
 
-  if (lang === 'svg' || lang === 'diagram' || lang === 'diagram-design' || lang === 'diagram_design') {
+  if (
+    lang === 'svg' ||
+    lang === 'diagram' ||
+    lang === 'diagram-design' ||
+    lang === 'diagram_design'
+  ) {
     return `<!DOCTYPE html><html><head><meta charset="UTF-8">${cleanupHook}</head><body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;min-height:100vh">${code}</body></html>`;
   }
 
@@ -1060,7 +1065,9 @@ export const CodeBlockPanel: React.FC<CodeBlockPanelProps> = ({
                           Clear
                         </button>
                       )}
-                      <span className="text-[10px] font-mono text-muted-foreground">{runtimeLabel}</span>
+                      <span className="text-[10px] font-mono text-muted-foreground">
+                        {runtimeLabel}
+                      </span>
                     </div>
 
                     {/* Console output */}

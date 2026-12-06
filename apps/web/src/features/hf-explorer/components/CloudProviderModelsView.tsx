@@ -1,10 +1,6 @@
 // src/features/hf-explorer/components/CloudProviderModelsView.tsx
 import React, { useMemo, useState } from 'react';
-import {
-  Cloud,
-  CaretDown,
-  CaretUp,
-} from '@phosphor-icons/react';
+import { Cloud, CaretDown, CaretUp } from '@phosphor-icons/react';
 import { AVAILABLE_MODELS } from '../../../shared/config/models';
 import type { ModelOption } from '../../../types';
 import { ProviderIcon, getProviderLabel } from '../../../shared/components/ui/ProviderIcon';
@@ -113,9 +109,7 @@ export const CloudProviderModelsView: React.FC<CloudProviderModelsViewProps> = (
                 {models.length} {models.length === 1 ? 'model' : 'models'}
               </span>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {providerInfo.description}
-            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">{providerInfo.description}</p>
           </div>
         </div>
 
@@ -160,9 +154,7 @@ export const CloudProviderModelsView: React.FC<CloudProviderModelsViewProps> = (
               <div
                 key={m.id}
                 className={`rounded-xl border transition-colors bg-card ${
-                  isActive
-                    ? 'border-border-strong'
-                    : 'border-border hover:border-border-strong'
+                  isActive ? 'border-border-strong' : 'border-border hover:border-border-strong'
                 }`}
               >
                 <div className="p-4 flex flex-col gap-3">
@@ -170,9 +162,7 @@ export const CloudProviderModelsView: React.FC<CloudProviderModelsViewProps> = (
                   <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-medium text-foreground">
-                          {m.name}
-                        </h3>
+                        <h3 className="text-sm font-medium text-foreground">{m.name}</h3>
                         <span className="text-xs font-mono text-muted-foreground">{m.id}</span>
                       </div>
                       {capabilitiesList.length > 0 && (
@@ -184,7 +174,10 @@ export const CloudProviderModelsView: React.FC<CloudProviderModelsViewProps> = (
 
                     {isActive && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400 shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-emerald-400"
+                          aria-hidden="true"
+                        />
                         Active
                       </span>
                     )}

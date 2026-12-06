@@ -141,7 +141,9 @@ img_str
     // Detect newly created output files in /workspace (e.g. df.to_csv('/workspace/out.csv'))
     const outputFiles: Array<{ name: string; base64: string; size: number }> = [];
     try {
-      const currentFiles = py.FS.readdir('/workspace').filter((f: string) => f !== '.' && f !== '..');
+      const currentFiles = py.FS.readdir('/workspace').filter(
+        (f: string) => f !== '.' && f !== '..'
+      );
       for (const f of currentFiles) {
         if (!initialFiles.has(f)) {
           const fileData = py.FS.readFile(`/workspace/${f}`);

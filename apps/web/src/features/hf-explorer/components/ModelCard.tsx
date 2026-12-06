@@ -31,7 +31,9 @@ function fetchVerifiedOrgStatus(creator: string): Promise<boolean> {
   const inFlight = IN_FLIGHT_ORG_CHECKS.get(key);
   if (inFlight) return inFlight;
 
-  const promise = fetch(`https://huggingface.co/api/organizations/${encodeURIComponent(creator)}/overview`)
+  const promise = fetch(
+    `https://huggingface.co/api/organizations/${encodeURIComponent(creator)}/overview`
+  )
     .then((res) => (res.ok ? res.json() : null))
     .then((data) => Boolean(data?.isVerified))
     .catch(() => false)

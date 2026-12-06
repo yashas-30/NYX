@@ -106,7 +106,9 @@ describe('Catalog-Driven Provider Resolution & Disambiguation', () => {
       expect(detectProvider('nvidia/nemotron-3.5-lightning:free')).toBe('openrouter');
       expect(detectProvider('nvidia/nemotron-3.5-content-safety:free')).toBe('openrouter');
       expect(detectProvider('nvidia/nemotron-3-ultra-550b-a55b:free')).toBe('openrouter');
-      expect(detectProvider('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free')).toBe('openrouter');
+      expect(detectProvider('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free')).toBe(
+        'openrouter'
+      );
     });
 
     it('respects explicit providerHint over substring heuristics for uncatalogued models', () => {

@@ -426,11 +426,7 @@ export const useNyxStore = create<NyxState>()(
           return;
         }
         // All providers that have API key slots and need status checking
-        const cloudProviders: ModelProvider[] = [
-          'gemini',
-          'openrouter',
-          'nvidia-nim',
-        ];
+        const cloudProviders: ModelProvider[] = ['gemini', 'openrouter', 'nvidia-nim'];
         const newStatuses: Record<string, 'online' | 'offline' | 'no-key' | 'invalid-key'> = {};
 
         try {

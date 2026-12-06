@@ -66,7 +66,10 @@ export const OpenCodeView: React.FC<{ sidebarOpen?: boolean }> = ({ sidebarOpen 
   const [isUpdating, setIsUpdating] = useState<boolean>(false);
   const [updateProgress, setUpdateProgress] = useState<OpenCodeUpdateProgress | null>(null);
   const [sessionActive, setSessionActive] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const activeRef = useRef<boolean>(true);
   const unlistenDataRef = useRef<(() => void) | null>(null);
@@ -163,7 +166,10 @@ export const OpenCodeView: React.FC<{ sidebarOpen?: boolean }> = ({ sidebarOpen 
       setLatestVersion(check.latest_version);
       setUpdateAvailable(check.update_available);
       if (manual && !check.update_available) {
-        setStatusMessage({ type: 'success', text: `OpenCode is up to date (v${check.latest_version})` });
+        setStatusMessage({
+          type: 'success',
+          text: `OpenCode is up to date (v${check.latest_version})`,
+        });
         setTimeout(() => setStatusMessage(null), 4000);
       }
     } catch (err: any) {
@@ -442,7 +448,10 @@ export const OpenCodeView: React.FC<{ sidebarOpen?: boolean }> = ({ sidebarOpen 
               className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground border border-transparent hover:border-border transition-colors cursor-pointer disabled:opacity-50"
               title="Check for OpenCode updates"
             >
-              <RefreshCw size={13} className={isCheckingUpdate ? 'animate-spin text-primary' : ''} />
+              <RefreshCw
+                size={13}
+                className={isCheckingUpdate ? 'animate-spin text-primary' : ''}
+              />
             </button>
           )}
 

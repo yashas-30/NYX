@@ -23,11 +23,7 @@ import {
 describe('Three Core Tools Architecture & Registry', () => {
   it('strictly registers ONLY the three core tools in TOOL_REGISTRY and AVAILABLE_TOOLS', () => {
     const registeredNames = TOOL_REGISTRY.map((t) => t.name);
-    expect(registeredNames).toEqual([
-      'web_search',
-      'diagram_design',
-      'create_presentation',
-    ]);
+    expect(registeredNames).toEqual(['web_search', 'diagram_design', 'create_presentation']);
     expect(AVAILABLE_TOOLS.length).toBe(3);
     expect(AVAILABLE_TOOLS.map((t) => t.name)).toEqual(registeredNames);
   });
@@ -313,7 +309,7 @@ flowchart LR
       });
 
       expect(res.status).toBe('error');
-      expect(res.error?.message).toContain("Missing or incomplete diagram markup");
+      expect(res.error?.message).toContain('Missing or incomplete diagram markup');
     });
 
     it('executes successfully with mermaid argument only', async () => {
@@ -322,7 +318,8 @@ flowchart LR
         name: 'diagram_design',
         arguments: {
           title: 'Authentication Pipeline',
-          mermaid: 'flowchart LR\nClient[Browser] --> Gateway[API Gateway]\nGateway --> Auth[JWT Service]',
+          mermaid:
+            'flowchart LR\nClient[Browser] --> Gateway[API Gateway]\nGateway --> Auth[JWT Service]',
         },
         rawArguments: '{}',
       });
@@ -431,9 +428,7 @@ Alan Kay
       expect(deck.slides[1].layout).toBe('two-cols');
       expect(deck.slides[1].leftContent).toContain('Traditional Microservices');
       expect(deck.slides[1].rightContent).toContain('Agentic Micro-Workflows');
-      expect(deck.slides[1].notes).toBe(
-        'Compare the latency reduction between the two models'
-      );
+      expect(deck.slides[1].notes).toBe('Compare the latency reduction between the two models');
 
       // Slide 3: Fact layout
       expect(deck.slides[2].layout).toBe('fact');
@@ -649,8 +644,12 @@ layout: default
         arguments: {
           title: 'NVIDIA Blackwell Architecture Overview',
           topic: 'B200 GPU Specs and Benchmarks',
-          web_research: 'NVIDIA Blackwell B200 delivers 20 petaflops of FP4 AI compute with 208 billion transistors.',
-          sources: ['https://nvidianews.nvidia.com/news/blackwell-architecture', 'https://semianalysis.com/blackwell'],
+          web_research:
+            'NVIDIA Blackwell B200 delivers 20 petaflops of FP4 AI compute with 208 billion transistors.',
+          sources: [
+            'https://nvidianews.nvidia.com/news/blackwell-architecture',
+            'https://semianalysis.com/blackwell',
+          ],
           slides_content: `---
 layout: cover
 ---
@@ -672,7 +671,9 @@ layout: default
       expect(res.content.webResearch).toContain('20 petaflops');
       expect(res.content.sources).toHaveLength(2);
       expect(res.content.slidev).toContain('Sources & References');
-      expect(res.content.slidev).toContain('https://nvidianews.nvidia.com/news/blackwell-architecture');
+      expect(res.content.slidev).toContain(
+        'https://nvidianews.nvidia.com/news/blackwell-architecture'
+      );
       expect(res.content.deck.slides.length).toBe(3);
     });
 
@@ -688,7 +689,9 @@ layout: default
 
       expect(res.status).toBe('error');
       expect(res.error?.message).toContain("Missing or incomplete 'slides_content'");
-      expect(res.error?.message).toContain("author the complete Slidev presentation containing at least 5-10 slides");
+      expect(res.error?.message).toContain(
+        'author the complete Slidev presentation containing at least 5-10 slides'
+      );
     });
 
     it('rejects presentation with only 1 author slide even if sources are provided', async () => {
@@ -710,7 +713,9 @@ This is the only slide provided by the model.
 
       expect(res.status).toBe('error');
       expect(res.error?.message).toContain("Missing or incomplete 'slides_content'");
-      expect(res.error?.message).toContain("author the complete Slidev presentation containing at least 5-10 slides");
+      expect(res.error?.message).toContain(
+        'author the complete Slidev presentation containing at least 5-10 slides'
+      );
     });
 
     it('cleanly accepts slides_content wrapped in ```slidev markdown code blocks without nesting', async () => {
@@ -764,7 +769,8 @@ Detail slide
         name: 'diagram_design',
         arguments: {
           title: 'Kafka Streaming Architecture',
-          web_research: 'Kafka 3.8 Raft metadata quorum (KRaft) replaces ZooKeeper for cluster state.',
+          web_research:
+            'Kafka 3.8 Raft metadata quorum (KRaft) replaces ZooKeeper for cluster state.',
           sources: ['https://kafka.apache.org/documentation'],
           mermaid: 'flowchart LR\nProducer --> Broker[Kafka Broker (KRaft)]\nBroker --> Consumer',
         },

@@ -12,9 +12,7 @@ import {
   buildPresentationSystemPrompt,
   parseSlidevMarkdown,
 } from '../tools';
-import {
-  buildDiagramSystemPrompt,
-} from '../features/diagrams';
+import { buildDiagramSystemPrompt } from '../features/diagrams';
 import {
   isPresentationPrompt,
   isDiagramPrompt,
@@ -60,9 +58,9 @@ describe('Real-Time Web Grounding for Diagrams and Presentations', () => {
     });
 
     it('distills clean search queries from diagram and presentation prompts', () => {
-      expect(
-        distillSearchQuery('create a presentation on NVIDIA Blackwell GPU architecture')
-      ).toBe('NVIDIA Blackwell GPU architecture');
+      expect(distillSearchQuery('create a presentation on NVIDIA Blackwell GPU architecture')).toBe(
+        'NVIDIA Blackwell GPU architecture'
+      );
 
       expect(
         distillSearchQuery('draw an architecture diagram of Kubernetes v1.31 components')
@@ -130,9 +128,11 @@ describe('Real-Time Web Grounding for Diagrams and Presentations', () => {
         arguments: {
           title: 'Postgres Distributed Consensus',
           prompt: 'Raft consensus over streaming replication',
-          web_research: 'Patroni with etcd orchestrates HA PostgreSQL leader election and switchover.',
+          web_research:
+            'Patroni with etcd orchestrates HA PostgreSQL leader election and switchover.',
           sources: ['https://github.com/patroni/patroni'],
-          mermaid: 'flowchart LR\netcd[etcd Quorum] --> Leader[PostgreSQL Primary]\nLeader --> Standby[Streaming Replica]',
+          mermaid:
+            'flowchart LR\netcd[etcd Quorum] --> Leader[PostgreSQL Primary]\nLeader --> Standby[Streaming Replica]',
         },
         rawArguments: '{}',
       });
@@ -152,7 +152,8 @@ describe('Real-Time Web Grounding for Diagrams and Presentations', () => {
         arguments: {
           title: 'Global Energy Transition 2026',
           topic: 'Solar and Wind Capacity Growth',
-          web_research: 'Solar PV capacity exceeded 2,000 GW worldwide in 2025, accounting for 60% of new capacity.',
+          web_research:
+            'Solar PV capacity exceeded 2,000 GW worldwide in 2025, accounting for 60% of new capacity.',
           sources: ['https://iea.org/reports/renewables-2025'],
           slides_content: `---
 layout: cover
@@ -199,11 +200,14 @@ Global solar PV capacity surpassed milestone
           isDiagramReq: true,
           isPresentationReq: false,
           isExplicitMediaSearch: false,
-          webSearchResults: 'Apache Kafka 3.9 KRaft removes ZooKeeper dependency using Raft consensus.',
+          webSearchResults:
+            'Apache Kafka 3.9 KRaft removes ZooKeeper dependency using Raft consensus.',
         });
 
         // Diagram directives must be present
-        expect(instruction).toContain('[PRIMARY DELIVERABLE: MANDATORY DIAGRAM GENERATION (NON-NEGOTIABLE)]');
+        expect(instruction).toContain(
+          '[PRIMARY DELIVERABLE: MANDATORY DIAGRAM GENERATION (NON-NEGOTIABLE)]'
+        );
         expect(instruction).toContain('```diagram-design');
         expect(instruction).toContain('diagram_design');
         expect(instruction).toContain('STRICTLY FORBIDDEN: Do NOT output a list of search results');
@@ -228,7 +232,9 @@ Global solar PV capacity surpassed milestone
         });
 
         // Presentation directives must be present
-        expect(instruction).toContain('[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION (NON-NEGOTIABLE)]');
+        expect(instruction).toContain(
+          '[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION (NON-NEGOTIABLE)]'
+        );
         expect(instruction).toContain('```slidev');
         expect(instruction).toContain('create_presentation');
         expect(instruction).toContain('STRICTLY FORBIDDEN: Do NOT output a list of search results');
@@ -249,7 +255,8 @@ Global solar PV capacity surpassed milestone
           isDiagramReq: false,
           isPresentationReq: false,
           isExplicitMediaSearch: true,
-          webSearchResults: 'JWST discovered ancient galaxies formed 300 million years after the Big Bang.',
+          webSearchResults:
+            'JWST discovered ancient galaxies formed 300 million years after the Big Bang.',
         });
 
         // Media integration is appropriate for explicit media search
@@ -259,7 +266,9 @@ Global solar PV capacity surpassed milestone
 
         // Mandatory diagram/presentation deliverables must NOT be present
         expect(instruction).not.toContain('[PRIMARY DELIVERABLE: MANDATORY DIAGRAM GENERATION');
-        expect(instruction).not.toContain('[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION');
+        expect(instruction).not.toContain(
+          '[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION'
+        );
       });
 
       it('enforces text-first direct response and excludes media integration when media is not explicitly requested', () => {
@@ -269,7 +278,8 @@ Global solar PV capacity surpassed milestone
           isDiagramReq: false,
           isPresentationReq: false,
           isExplicitMediaSearch: false,
-          webSearchResults: 'JWST discovered ancient galaxies formed 300 million years after the Big Bang.',
+          webSearchResults:
+            'JWST discovered ancient galaxies formed 300 million years after the Big Bang.',
         });
 
         // Must enforce text-first and exclude media integration
@@ -288,8 +298,12 @@ Global solar PV capacity surpassed milestone
         });
 
         expect(diagInstruction).toContain('[Mandatory Real-Time Web Grounding]');
-        expect(diagInstruction).toContain('[PRIMARY DELIVERABLE: MANDATORY DIAGRAM GENERATION (NON-NEGOTIABLE)]');
-        expect(diagInstruction).not.toContain('MEDIA INTEGRATION & THOROUGH EXPLANATION (CRITICAL)');
+        expect(diagInstruction).toContain(
+          '[PRIMARY DELIVERABLE: MANDATORY DIAGRAM GENERATION (NON-NEGOTIABLE)]'
+        );
+        expect(diagInstruction).not.toContain(
+          'MEDIA INTEGRATION & THOROUGH EXPLANATION (CRITICAL)'
+        );
 
         const presInstruction = enrichPipelineSystemInstruction({
           prompt: 'make a pitch deck for autonomous AI agents',
@@ -300,8 +314,12 @@ Global solar PV capacity surpassed milestone
         });
 
         expect(presInstruction).toContain('[Mandatory Real-Time Web Grounding]');
-        expect(presInstruction).toContain('[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION (NON-NEGOTIABLE)]');
-        expect(presInstruction).not.toContain('MEDIA INTEGRATION & THOROUGH EXPLANATION (CRITICAL)');
+        expect(presInstruction).toContain(
+          '[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION (NON-NEGOTIABLE)]'
+        );
+        expect(presInstruction).not.toContain(
+          'MEDIA INTEGRATION & THOROUGH EXPLANATION (CRITICAL)'
+        );
       });
 
       it('strictly maintains diagram or presentation priority even if user prompt mentions pictures or images', () => {
@@ -314,8 +332,12 @@ Global solar PV capacity surpassed milestone
           webSearchResults: 'Hubble and JWST deep field image data.',
         });
 
-        expect(presWithImagesInstruction).toContain('[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION (NON-NEGOTIABLE)]');
-        expect(presWithImagesInstruction).not.toContain('MEDIA INTEGRATION & THOROUGH EXPLANATION (CRITICAL)');
+        expect(presWithImagesInstruction).toContain(
+          '[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION (NON-NEGOTIABLE)]'
+        );
+        expect(presWithImagesInstruction).not.toContain(
+          'MEDIA INTEGRATION & THOROUGH EXPLANATION (CRITICAL)'
+        );
         expect(presWithImagesInstruction).not.toContain('[Web Research & Media Guidelines]');
 
         const diagWithImagesInstruction = enrichPipelineSystemInstruction({
@@ -327,8 +349,12 @@ Global solar PV capacity surpassed milestone
           webSearchResults: 'Network topologies and gateway specs.',
         });
 
-        expect(diagWithImagesInstruction).toContain('[PRIMARY DELIVERABLE: MANDATORY DIAGRAM GENERATION (NON-NEGOTIABLE)]');
-        expect(diagWithImagesInstruction).not.toContain('MEDIA INTEGRATION & THOROUGH EXPLANATION (CRITICAL)');
+        expect(diagWithImagesInstruction).toContain(
+          '[PRIMARY DELIVERABLE: MANDATORY DIAGRAM GENERATION (NON-NEGOTIABLE)]'
+        );
+        expect(diagWithImagesInstruction).not.toContain(
+          'MEDIA INTEGRATION & THOROUGH EXPLANATION (CRITICAL)'
+        );
         expect(diagWithImagesInstruction).not.toContain('[Web Research & Media Guidelines]');
       });
 
@@ -346,7 +372,9 @@ Global solar PV capacity surpassed milestone
         expect(instruction).toContain('STRICTLY FORBIDDEN: Do NOT invoke `diagram_design`');
         expect(instruction).toContain('QuickChart');
         expect(instruction).not.toContain('[PRIMARY DELIVERABLE: MANDATORY DIAGRAM GENERATION');
-        expect(instruction).not.toContain('[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION');
+        expect(instruction).not.toContain(
+          '[PRIMARY DELIVERABLE: MANDATORY PRESENTATION GENERATION'
+        );
       });
     });
 

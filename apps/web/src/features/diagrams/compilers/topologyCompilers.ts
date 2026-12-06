@@ -20,7 +20,14 @@ import {
 export function compileArchitectureTopology(
   prompt: string,
   ctx: CompilerContext,
-  kind: 'architecture' | 'high-level' | 'deployment' | 'dependency' | 'layers' | 'medallion' | 'it-state' = 'architecture'
+  kind:
+    | 'architecture'
+    | 'high-level'
+    | 'deployment'
+    | 'dependency'
+    | 'layers'
+    | 'medallion'
+    | 'it-state' = 'architecture'
 ): string {
   const { title, tokens, viewBox, theme } = ctx;
   const diagId = `nyx-topo-${Date.now().toString(36)}`;
@@ -42,7 +49,12 @@ export function compileArchitectureTopology(
     const tiers = [
       { name: 'Bronze Zone', sub: 'Raw & Ingestion', x: 40, tag: 'LAKE' },
       { name: 'Silver Zone', sub: 'Cleaned & Conformed', x: 40 + tierW + 20, tag: 'DELTA' },
-      { name: 'Gold Zone', sub: 'Curated & Feature Store', x: 40 + (tierW + 20) * 2, tag: 'WAREHOUSE' },
+      {
+        name: 'Gold Zone',
+        sub: 'Curated & Feature Store',
+        x: 40 + (tierW + 20) * 2,
+        tag: 'WAREHOUSE',
+      },
     ];
 
     tiers.forEach((t, idx) => {
@@ -55,51 +67,67 @@ export function compileArchitectureTopology(
 
       // Enclosed 4-layer node
       const nodeY = topY + 80;
-      out += '\n' + renderNodeBox(
-        t.x + 24,
-        nodeY,
-        tierW - 48,
-        56,
-        {
-          tag: t.tag,
-          name: t.name,
-          sublabel: t.sub,
-          isFocal,
-        },
-        ctx
-      );
+      out +=
+        '\n' +
+        renderNodeBox(
+          t.x + 24,
+          nodeY,
+          tierW - 48,
+          56,
+          {
+            tag: t.tag,
+            name: t.name,
+            sublabel: t.sub,
+            isFocal,
+          },
+          ctx
+        );
     });
 
     // Orthogonal Connectors between zones
     out += '\n  <!-- Cross-Zone Pipeline Connectors -->';
-    out += '\n' + renderElbowConnector(
-      40 + tierW,
-      topY + 108,
-      40 + tierW + 20,
-      topY + 108,
-      { label: 'INGEST', focal: false },
-      ctx
-    );
-    out += '\n' + renderElbowConnector(
-      40 + tierW * 2 + 20,
-      topY + 108,
-      40 + tierW * 2 + 40,
-      topY + 108,
-      { label: 'TRANSFORM', focal: true },
-      ctx
-    );
+    out +=
+      '\n' +
+      renderElbowConnector(
+        40 + tierW,
+        topY + 108,
+        40 + tierW + 20,
+        topY + 108,
+        { label: 'INGEST', focal: false },
+        ctx
+      );
+    out +=
+      '\n' +
+      renderElbowConnector(
+        40 + tierW * 2 + 20,
+        topY + 108,
+        40 + tierW * 2 + 40,
+        topY + 108,
+        { label: 'TRANSFORM', focal: true },
+        ctx
+      );
 
-    out += '\n' + renderLegendStrip([
-      { label: 'Curated Gold Assets', color: tokens.accent },
-      { label: 'Operational Storage', color: tokens.muted },
-    ], ctx);
+    out +=
+      '\n' +
+      renderLegendStrip(
+        [
+          { label: 'Curated Gold Assets', color: tokens.accent },
+          { label: 'Operational Storage', color: tokens.muted },
+        ],
+        ctx
+      );
     out += '\n</svg>';
     return out;
   }
 
   if (kind === 'layers') {
     // Stacked Horizontal Abstraction Bars
-    const layerNames = ['Client / Interface Layer', 'API Gateway & Security', 'Business Logic & Services', 'Persistence & Data Store'];
+    const layerNames = [
+      'Client / Interface Layer',
+      'API Gateway & Security',
+      'Business Logic & Services',
+      'Persistence & Data Store',
+    ];
     const n = layerNames.length;
     const barH = 56;
     const gap = 28;
@@ -109,37 +137,46 @@ export function compileArchitectureTopology(
     layerNames.forEach((name, i) => {
       const y = startY + i * (barH + gap);
       const isFocal = i === 1; // Gateway focal
-      out += '\n' + renderNodeBox(
-        40,
-        y,
-        barW,
-        barH,
-        {
-          tag: `L${n - i}`,
-          name,
-          sublabel: `Tier abstraction level ${n - i}`,
-          isFocal,
-        },
-        ctx
-      );
+      out +=
+        '\n' +
+        renderNodeBox(
+          40,
+          y,
+          barW,
+          barH,
+          {
+            tag: `L${n - i}`,
+            name,
+            sublabel: `Tier abstraction level ${n - i}`,
+            isFocal,
+          },
+          ctx
+        );
 
       if (i < n - 1) {
         // Vertical connector descending
-        out += '\n' + renderElbowConnector(
-          viewBox.w / 2,
-          y + barH,
-          viewBox.w / 2,
-          y + barH + gap,
-          { label: 'INTERACTION', focal: isFocal },
-          ctx
-        );
+        out +=
+          '\n' +
+          renderElbowConnector(
+            viewBox.w / 2,
+            y + barH,
+            viewBox.w / 2,
+            y + barH + gap,
+            { label: 'INTERACTION', focal: isFocal },
+            ctx
+          );
       }
     });
 
-    out += '\n' + renderLegendStrip([
-      { label: 'Focal Orchestration', color: tokens.accent },
-      { label: 'Abstraction Layer', color: tokens.muted },
-    ], ctx);
+    out +=
+      '\n' +
+      renderLegendStrip(
+        [
+          { label: 'Focal Orchestration', color: tokens.accent },
+          { label: 'Abstraction Layer', color: tokens.muted },
+        ],
+        ctx
+      );
     out += '\n</svg>';
     return out;
   }
@@ -187,9 +224,7 @@ export function compileArchitectureTopology(
 
   // Zone bounding box enclosing internal tiers (1, 2, 3)
   const hasInternalNodes =
-    (tierMap.get(1)?.length || 0) +
-      (tierMap.get(2)?.length || 0) +
-      (tierMap.get(3)?.length || 0) >
+    (tierMap.get(1)?.length || 0) + (tierMap.get(2)?.length || 0) + (tierMap.get(3)?.length || 0) >
     0;
   const zoneX = 240;
   const zoneW = g4(viewBox.w - 280);
@@ -266,4 +301,3 @@ export function compileArchitectureTopology(
   out += '\n</svg>';
   return out;
 }
-

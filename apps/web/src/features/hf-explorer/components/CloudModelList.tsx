@@ -160,9 +160,7 @@ export const CloudModelList: React.FC<CloudModelListProps> = ({
                   {p.id !== 'all' && <ProviderIcon provider={p.id} size={12} />}
                   <span className="truncate">{p.label}</span>
                 </div>
-                <span className="text-[11px] font-mono opacity-75 ml-1 shrink-0">
-                  {count}
-                </span>
+                <span className="text-[11px] font-mono opacity-75 ml-1 shrink-0">{count}</span>
               </button>
             );
           })}

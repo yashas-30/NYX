@@ -34,30 +34,18 @@ export interface SlidevPresentationModalProps {
 
 const slideMarkdownComponents = {
   h1: ({ children }: any) => (
-    <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight mb-3">
-      {children}
-    </h1>
+    <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight mb-3">{children}</h1>
   ),
   h2: ({ children }: any) => (
-    <h2 className="text-xl md:text-2xl font-bold text-white tracking-tight mb-3">
-      {children}
-    </h2>
+    <h2 className="text-xl md:text-2xl font-bold text-white tracking-tight mb-3">{children}</h2>
   ),
   h3: ({ children }: any) => (
-    <h3 className="text-base md:text-lg font-semibold text-[#f08a59] mb-2">
-      {children}
-    </h3>
+    <h3 className="text-base md:text-lg font-semibold text-[#f08a59] mb-2">{children}</h3>
   ),
   p: ({ children }: any) => (
-    <p className="text-zinc-300 leading-relaxed mb-3 text-sm md:text-base">
-      {children}
-    </p>
+    <p className="text-zinc-300 leading-relaxed mb-3 text-sm md:text-base">{children}</p>
   ),
-  ul: ({ children }: any) => (
-    <ul className="space-y-2 mb-3 list-none pl-0">
-      {children}
-    </ul>
-  ),
+  ul: ({ children }: any) => <ul className="space-y-2 mb-3 list-none pl-0">{children}</ul>,
   ol: ({ children }: any) => (
     <ol className="list-decimal list-outside ml-5 space-y-1.5 text-zinc-300 text-sm md:text-base mb-3">
       {children}
@@ -69,16 +57,8 @@ const slideMarkdownComponents = {
       <span className="flex-1">{children}</span>
     </li>
   ),
-  strong: ({ children }: any) => (
-    <strong className="font-semibold text-white">
-      {children}
-    </strong>
-  ),
-  em: ({ children }: any) => (
-    <em className="italic text-zinc-200">
-      {children}
-    </em>
-  ),
+  strong: ({ children }: any) => <strong className="font-semibold text-white">{children}</strong>,
+  em: ({ children }: any) => <em className="italic text-zinc-200">{children}</em>,
   blockquote: ({ children }: any) => (
     <blockquote className="border-l-2 border-[#f08a59] bg-[#121214] pl-4 py-2 my-2 text-zinc-300 italic rounded-r">
       {children}
@@ -86,7 +66,10 @@ const slideMarkdownComponents = {
   ),
   code: ({ inline, className, children, ...props }: any) => {
     return inline ? (
-      <code className="font-mono text-xs bg-white/10 px-1.5 py-0.5 rounded text-[#f08a59]" {...props}>
+      <code
+        className="font-mono text-xs bg-white/10 px-1.5 py-0.5 rounded text-[#f08a59]"
+        {...props}
+      >
         {children}
       </code>
     ) : (
@@ -110,10 +93,7 @@ const slideMarkdownComponents = {
 function renderSlideContent(content: string): React.ReactNode {
   if (!content?.trim()) return null;
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      components={slideMarkdownComponents}
-    >
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={slideMarkdownComponents}>
       {content}
     </ReactMarkdown>
   );
@@ -222,7 +202,16 @@ export const SlidevPresentationModal: React.FC<SlidevPresentationModalProps> = (
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, nextSlide, prevSlide, firstSlide, lastSlide, onClose, toggleFullscreen, handlePrintPdf]);
+  }, [
+    isOpen,
+    nextSlide,
+    prevSlide,
+    firstSlide,
+    lastSlide,
+    onClose,
+    toggleFullscreen,
+    handlePrintPdf,
+  ]);
 
   // Copy raw Slidev markdown to clipboard
   const handleCopyMd = async () => {
@@ -238,9 +227,7 @@ export const SlidevPresentationModal: React.FC<SlidevPresentationModalProps> = (
 
   // Download raw markdown deck (.md)
   const handleDownloadMd = () => {
-    const safeTitle = (deck.title || 'nyx-presentation')
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '-');
+    const safeTitle = (deck.title || 'nyx-presentation').toLowerCase().replace(/[^a-z0-9_-]/g, '-');
     const blob = new Blob([deck.raw], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -266,7 +253,8 @@ export const SlidevPresentationModal: React.FC<SlidevPresentationModalProps> = (
           <Presentation className="w-4 h-4 text-[#f08a59]" />
           <span className="text-white font-medium truncate max-w-sm">{deck.title}</span>
           <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-zinc-400">
-            {String(currentSlideIndex + 1).padStart(2, '0')} / {String(totalSlides).padStart(2, '0')}
+            {String(currentSlideIndex + 1).padStart(2, '0')} /{' '}
+            {String(totalSlides).padStart(2, '0')}
           </span>
         </div>
 
@@ -365,7 +353,9 @@ export const SlidevPresentationModal: React.FC<SlidevPresentationModalProps> = (
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 flex-1 min-h-0">
               <div className="p-6 rounded-xl bg-[#121214] border border-white/5 text-zinc-200 text-sm md:text-base leading-relaxed overflow-y-auto">
-                {renderSlideContent(stripLeadingTitle(currentSlide.leftContent || 'Column 1', currentSlide.title))}
+                {renderSlideContent(
+                  stripLeadingTitle(currentSlide.leftContent || 'Column 1', currentSlide.title)
+                )}
               </div>
               <div className="p-6 rounded-xl bg-[#121214] border border-white/5 text-zinc-200 text-sm md:text-base leading-relaxed overflow-y-auto">
                 {renderSlideContent(stripLeadingTitle(currentSlide.rightContent || 'Column 2'))}
@@ -381,7 +371,9 @@ export const SlidevPresentationModal: React.FC<SlidevPresentationModalProps> = (
               {currentSlide.content.split('\n')[0]?.replace(/^#+\s*/, '') || '99%'}
             </div>
             <div className="text-xl md:text-2xl text-zinc-300 max-w-2xl font-medium">
-              {renderSlideContent(currentSlide.content.split('\n').slice(1).join('\n') || currentSlide.title)}
+              {renderSlideContent(
+                currentSlide.content.split('\n').slice(1).join('\n') || currentSlide.title
+              )}
             </div>
           </div>
         )}
@@ -390,7 +382,12 @@ export const SlidevPresentationModal: React.FC<SlidevPresentationModalProps> = (
         {currentSlide.layout === 'quote' && (
           <div className="my-auto flex flex-col justify-center items-center p-8 border-l-4 border-[#f08a59] bg-[#121214] rounded-r-2xl max-w-3xl mx-auto">
             <blockquote className="text-2xl md:text-3xl font-serif italic text-white leading-snug text-center">
-              “{currentSlide.content.replace(/^#+\s*/, '').replace(/^>\s*/gm, '').trim()}”
+              “
+              {currentSlide.content
+                .replace(/^#+\s*/, '')
+                .replace(/^>\s*/gm, '')
+                .trim()}
+              ”
             </blockquote>
           </div>
         )}
@@ -451,7 +448,10 @@ export const SlidevPresentationModal: React.FC<SlidevPresentationModalProps> = (
         </button>
 
         <span className="text-zinc-500">
-          Keys: <kbd className="text-zinc-400">←</kbd> <kbd className="text-zinc-400">→</kbd> / <kbd className="text-zinc-400">Space</kbd> · <kbd className="text-zinc-400">F</kbd> Fullscreen · <kbd className="text-zinc-400">Esc</kbd> Exit · <kbd className="text-zinc-400">Ctrl+P</kbd> Print
+          Keys: <kbd className="text-zinc-400">←</kbd> <kbd className="text-zinc-400">→</kbd> /{' '}
+          <kbd className="text-zinc-400">Space</kbd> · <kbd className="text-zinc-400">F</kbd>{' '}
+          Fullscreen · <kbd className="text-zinc-400">Esc</kbd> Exit ·{' '}
+          <kbd className="text-zinc-400">Ctrl+P</kbd> Print
         </span>
 
         <button

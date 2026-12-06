@@ -52,9 +52,7 @@ function NoOnDeviceModelSelected({ onReturnToHf }: { onReturnToHf: () => void })
     <div className="flex-1 flex flex-col items-center justify-center bg-background gap-2 p-8 text-center select-none">
       <Desktop size={24} className="text-muted-foreground/70" />
       <div className="space-y-1">
-        <div className="text-sm font-medium text-foreground">
-          Select a local model
-        </div>
+        <div className="text-sm font-medium text-foreground">Select a local model</div>
         <div className="text-xs text-muted-foreground">
           Choose a downloaded model to load it or adjust hardware settings.
         </div>
@@ -407,7 +405,9 @@ export function HuggingFaceExplorer({ sidebarOpen = true }: { sidebarOpen?: bool
               Delete Local Model
             </h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Are you sure you want to delete <span className="font-mono text-foreground">{pendingUninstallModelId}</span> from disk? This removes the GGUF weights and cannot be undone.
+              Are you sure you want to delete{' '}
+              <span className="font-mono text-foreground">{pendingUninstallModelId}</span> from
+              disk? This removes the GGUF weights and cannot be undone.
             </p>
             <div className="flex items-center justify-end gap-2 pt-1">
               <button

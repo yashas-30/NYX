@@ -10,14 +10,7 @@ import {
   GitBranchIcon as GitBranch,
   ChevronDownIcon as ChevronDown,
 } from '@animateicons/react/lucide';
-import {
-  Pencil,
-  RefreshCw,
-  Volume2,
-  VolumeX,
-  Pin,
-  PinOff,
-} from 'lucide-react';
+import { Pencil, RefreshCw, Volume2, VolumeX, Pin, PinOff } from 'lucide-react';
 import { tts } from '@src/features/voice/tts';
 import type { ChatMessage } from '@src/infrastructure/types';
 

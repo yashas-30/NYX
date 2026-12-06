@@ -9,33 +9,33 @@ interface HfAuthorAvatarProps {
 
 // Known mapping from HuggingFace org name to GitHub org handle for 100% reliable avatar loading
 const GITHUB_ORG_MAP: Record<string, string> = {
-  'google': 'google',
+  google: 'google',
   'meta-llama': 'meta-llama',
-  'meta': 'meta-llama',
-  'microsoft': 'microsoft',
-  'mistralai': 'mistralai',
-  'qwen': 'QwenLM',
+  meta: 'meta-llama',
+  microsoft: 'microsoft',
+  mistralai: 'mistralai',
+  qwen: 'QwenLM',
   'qwen-lm': 'QwenLM',
-  'nvidia': 'NVIDIA',
+  nvidia: 'NVIDIA',
   'deepseek-ai': 'deepseek-ai',
-  'cohere': 'cohere-ai',
-  'stabilityai': 'Stability-AI',
-  'nousresearch': 'NousResearch',
-  'huggingfaceh4': 'huggingface',
-  'huggingface': 'huggingface',
-  'apple': 'apple',
+  cohere: 'cohere-ai',
+  stabilityai: 'Stability-AI',
+  nousresearch: 'NousResearch',
+  huggingfaceh4: 'huggingface',
+  huggingface: 'huggingface',
+  apple: 'apple',
   'xai-org': 'xai-org',
   '01-ai': '01-ai',
-  'allenai': 'allenai',
-  'tiiuae': 'tiiuae',
-  'internlm': 'InternLM',
-  'unsloth': 'unslothai',
+  allenai: 'allenai',
+  tiiuae: 'tiiuae',
+  internlm: 'InternLM',
+  unsloth: 'unslothai',
   'lmstudio-community': 'lmstudio-ai',
-  'bartowski': 'bartowski',
-  'thebloke': 'TheBloke',
-  'city96': 'city96',
-  'mradermacher': 'mradermacher',
-  'quantfactory': 'QuantFactory',
+  bartowski: 'bartowski',
+  thebloke: 'TheBloke',
+  city96: 'city96',
+  mradermacher: 'mradermacher',
+  quantfactory: 'QuantFactory',
 };
 
 export function HfAuthorAvatar({ creator, avatarUrl, size = 40 }: HfAuthorAvatarProps) {
@@ -46,11 +46,15 @@ export function HfAuthorAvatar({ creator, avatarUrl, size = 40 }: HfAuthorAvatar
   const urlsToTry = React.useMemo(() => {
     const urls: string[] = [];
     if (avatarUrl) {
-      const fullHfUrl = avatarUrl.startsWith('http') ? avatarUrl : `https://huggingface.co${avatarUrl}`;
+      const fullHfUrl = avatarUrl.startsWith('http')
+        ? avatarUrl
+        : `https://huggingface.co${avatarUrl}`;
       urls.push(fullHfUrl);
     }
     if (mappedGhUser) {
-      urls.push(`https://avatars.githubusercontent.com/${encodeURIComponent(mappedGhUser)}?size=${size * 2}`);
+      urls.push(
+        `https://avatars.githubusercontent.com/${encodeURIComponent(mappedGhUser)}?size=${size * 2}`
+      );
     }
     return urls;
   }, [avatarUrl, mappedGhUser, size]);
@@ -66,20 +70,21 @@ export function HfAuthorAvatar({ creator, avatarUrl, size = 40 }: HfAuthorAvatar
 
   const handleError = () => {
     if (urlIndex < urlsToTry.length - 1) {
-      setUrlIndex(prev => prev + 1);
+      setUrlIndex((prev) => prev + 1);
     } else {
       setHasFailed(true);
     }
   };
 
   // Plain initials fallback
-  const initials = creator
-    .replace(/[-_]/g, ' ')
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(w => w[0].toUpperCase())
-    .join('') || creator.slice(0, 2).toUpperCase();
+  const initials =
+    creator
+      .replace(/[-_]/g, ' ')
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join('') || creator.slice(0, 2).toUpperCase();
 
   const currentSrc = urlsToTry[urlIndex];
 

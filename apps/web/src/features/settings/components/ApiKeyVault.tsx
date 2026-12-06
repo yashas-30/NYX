@@ -271,7 +271,9 @@ export const ApiKeyVault: React.FC<ApiKeyVaultProps> = ({
           isGeminiValid = true;
         } else {
           setGeminiForceSaveKey(geminiKey);
-          toast.error(`Invalid Gemini API Key: ${validationError}. Click "Save Anyway" above to override.`);
+          toast.error(
+            `Invalid Gemini API Key: ${validationError}. Click "Save Anyway" above to override.`
+          );
         }
       } else {
         setGeminiForceSaveKey(null);
@@ -396,7 +398,10 @@ export const ApiKeyVault: React.FC<ApiKeyVaultProps> = ({
                   <span className="text-sm font-medium text-foreground">{p.name}</span>
                   {hasKey && (
                     <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-emerald-400"
+                        aria-hidden="true"
+                      />
                       {vaultStatus[p.id] ? 'Keychain' : 'Saved'}
                     </span>
                   )}
@@ -450,9 +455,7 @@ export const ApiKeyVault: React.FC<ApiKeyVaultProps> = ({
                     setKeysInput((prev) => ({ ...prev, [p.id]: e.target.value }));
                     triggerValidation(p.id, e.target.value);
                   }}
-                  placeholder={
-                    hasKey ? '••••••••••••••••••••••••••••••••' : `Paste ${p.name} key`
-                  }
+                  placeholder={hasKey ? '••••••••••••••••••••••••••••••••' : `Paste ${p.name} key`}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -468,7 +471,9 @@ export const ApiKeyVault: React.FC<ApiKeyVaultProps> = ({
                       toggleVisibility(p.id);
                     }
                   }}
-                  aria-label={visibleKeys[p.id] ? `Hide ${p.name} API key` : `Show ${p.name} API key`}
+                  aria-label={
+                    visibleKeys[p.id] ? `Hide ${p.name} API key` : `Show ${p.name} API key`
+                  }
                   className={`absolute right-2.5 transition-colors ${(validationStatus[p.id] || 'idle') === 'idle' ? 'text-muted-foreground hover:text-foreground cursor-pointer' : 'text-muted-foreground/40 cursor-default'}`}
                   title={
                     (validationStatus[p.id] || 'idle') === 'idle'

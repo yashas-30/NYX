@@ -13,8 +13,7 @@ export const CollapsibleUserText: React.FC<CollapsibleUserTextProps> = memo(({ c
   const [isExpanded, setIsExpanded] = useState(false);
 
   const shouldCollapse = content.length > 350;
-  const displayText =
-    shouldCollapse && !isExpanded ? content.slice(0, 300) + '...' : content;
+  const displayText = shouldCollapse && !isExpanded ? content.slice(0, 300) + '...' : content;
 
   return (
     <>

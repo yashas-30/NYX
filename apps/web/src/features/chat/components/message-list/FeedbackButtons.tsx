@@ -4,10 +4,7 @@
  */
 
 import React, { useState, memo } from 'react';
-import {
-  ThumbsUpIcon as ThumbsUp,
-  ThumbsDownIcon as ThumbsDown,
-} from '@animateicons/react/lucide';
+import { ThumbsUpIcon as ThumbsUp, ThumbsDownIcon as ThumbsDown } from '@animateicons/react/lucide';
 import { toast } from '@src/shared/components/ui/sonner';
 import type { ChatMessage } from '@src/infrastructure/types';
 

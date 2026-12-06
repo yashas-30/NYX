@@ -45,4 +45,3 @@ if (typeof HTMLCanvasElement !== 'undefined') {
 if (typeof window !== 'undefined' && (isJsdom || typeof window.scrollTo !== 'function')) {
   window.scrollTo = () => {};
 }
-

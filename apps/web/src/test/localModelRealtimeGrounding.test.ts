@@ -9,10 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import {
-  isVolatileOrRealTimeQuery,
-  shouldAutoTriggerWebSearch,
-} from '../core/prompts/classifier';
+import { isVolatileOrRealTimeQuery, shouldAutoTriggerWebSearch } from '../core/prompts/classifier';
 import {
   enrichPipelineSystemInstruction,
   filterPipelineTools,

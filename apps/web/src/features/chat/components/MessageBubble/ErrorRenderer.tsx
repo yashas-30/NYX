@@ -211,9 +211,7 @@ export const ErrorRenderer: React.FC<ErrorRendererProps> = ({ content, onRetry }
               <span>Retry Request</span>
             </button>
           )}
-          <span className="text-[10px] text-muted-foreground/60 select-none">
-            {guidanceText}
-          </span>
+          <span className="text-[10px] text-muted-foreground/60 select-none">{guidanceText}</span>
         </div>
 
         <button

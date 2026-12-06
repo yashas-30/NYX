@@ -298,4 +298,3 @@ graph TD
     expect(svgWrapper.style.transform).toBe('');
   });
 });
-

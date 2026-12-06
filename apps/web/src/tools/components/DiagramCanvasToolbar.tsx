@@ -17,11 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import {
-  copySvgToClipboard,
-  downloadSvgFile,
-  exportSvgToPng,
-} from '../diagramStudio';
+import { copySvgToClipboard, downloadSvgFile, exportSvgToPng } from '../diagramStudio';
 
 export interface DiagramCanvasToolbarProps {
   svgCode: string;

@@ -13,10 +13,7 @@ import remarkBreaks from 'remark-breaks';
 import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
 import 'katex/dist/katex.min.css';
-import {
-  CopyIcon as Copy,
-  CheckIcon as Check,
-} from '@animateicons/react/lucide';
+import { CopyIcon as Copy, CheckIcon as Check } from '@animateicons/react/lucide';
 import { isYouTubeUrl, extractYouTubeVideoId } from '@src/core/services/mediaEngine';
 import { splitMarkdownBlocks, useSmoothTypewriter } from '../../hooks/useSmoothTypewriter';
 import { CodeBlock } from '../CodeBlock';
@@ -160,11 +157,7 @@ export const MemoizedMarkdownBlock: React.FC<{
 
     // Determine if content contains math syntax to avoid running heavy KaTeX parsers on plain text
     const hasMath = useMemo(() => {
-      return (
-        content.includes('$') ||
-        content.includes('\\(') ||
-        content.includes('\\[')
-      );
+      return content.includes('$') || content.includes('\\(') || content.includes('\\[');
     }, [content]);
 
     const activeRemarkPlugins = hasMath ? REMARK_PLUGINS : FAST_REMARK_PLUGINS;
@@ -329,8 +322,10 @@ export const MemoizedMarkdownBlock: React.FC<{
           const match = /language-(\w+)/.exec(className || '');
           const rawCode = String(children || '').replace(/\n$/, '');
           const isMultiline = rawCode.includes('\n');
-          const hasLang = Boolean(match) || (typeof className === 'string' && className.includes('language-'));
-          const isBlock = typeof inline === 'boolean' ? !inline : (isInsidePre || hasLang || isMultiline);
+          const hasLang =
+            Boolean(match) || (typeof className === 'string' && className.includes('language-'));
+          const isBlock =
+            typeof inline === 'boolean' ? !inline : isInsidePre || hasLang || isMultiline;
 
           if (isBlock) {
             const lang =
@@ -485,9 +480,7 @@ export const MemoizedMarkdownBlock: React.FC<{
               } else if (Array.isArray(children)) {
                 rawTitle = children
                   .map((c: any) =>
-                    typeof c === 'string'
-                      ? c
-                      : c?.props?.alt || c?.props?.title || ''
+                    typeof c === 'string' ? c : c?.props?.alt || c?.props?.title || ''
                   )
                   .join('');
               } else if (children && typeof children === 'object') {
@@ -630,7 +623,8 @@ export const MemoizedMarkdownBlock: React.FC<{
     if ((prevCits?.length || 0) !== (nextCits?.length || 0)) return false;
     if (prevCits && nextCits) {
       for (let i = 0; i < prevCits.length; i++) {
-        if (prevCits[i]?.url !== nextCits[i]?.url || prevCits[i]?.id !== nextCits[i]?.id) return false;
+        if (prevCits[i]?.url !== nextCits[i]?.url || prevCits[i]?.id !== nextCits[i]?.id)
+          return false;
       }
     }
     return true;

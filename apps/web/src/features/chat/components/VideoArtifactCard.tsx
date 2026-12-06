@@ -1,5 +1,16 @@
 import React, { useState, useRef } from 'react';
-import { Play, Pause, Volume2, VolumeX, Maximize, Download, Film, ExternalLink, ThumbsUp, ThumbsDown } from 'lucide-react';
+import {
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  Maximize,
+  Download,
+  Film,
+  ExternalLink,
+  ThumbsUp,
+  ThumbsDown,
+} from 'lucide-react';
 import { toast } from '@src/shared/components/ui/sonner';
 import { useTokenUsage } from '@src/shared/context/TokenUsageContext';
 
@@ -39,11 +50,14 @@ export const VideoArtifactCard: React.FC<VideoArtifactCardProps> = ({
       videoRef.current.pause();
       setIsPlaying(false);
     } else {
-      videoRef.current.play().then(() => {
-        setIsPlaying(true);
-      }).catch((e) => {
-        console.warn('Video play failed:', e);
-      });
+      videoRef.current
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+        })
+        .catch((e) => {
+          console.warn('Video play failed:', e);
+        });
     }
   };
 
@@ -104,7 +118,7 @@ export const VideoArtifactCard: React.FC<VideoArtifactCardProps> = ({
   return (
     <div className="relative group rounded-xl overflow-hidden border border-border bg-card shadow-lg my-3 max-w-2xl transition-colors duration-200 hover:border-border-strong">
       {/* Uncropped Video Viewport */}
-      <div 
+      <div
         className="w-full min-h-[240px] max-h-[580px] relative bg-black overflow-hidden cursor-pointer flex items-center justify-center"
         onClick={togglePlay}
       >
@@ -198,18 +212,29 @@ export const VideoArtifactCard: React.FC<VideoArtifactCardProps> = ({
         <div className="absolute bottom-12 left-3 right-3 p-2 bg-black/75 backdrop-blur-md border border-white/10 rounded-xl flex items-center justify-between gap-3 opacity-0 group-hover:opacity-100 transition-all duration-300">
           <div className="flex items-center gap-2">
             <button
-              onClick={(e) => { e.stopPropagation(); togglePlay(); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePlay();
+              }}
               className="p-1 rounded-full bg-white/20 hover:bg-white/30 text-white transition-colors cursor-pointer"
               title={isPlaying ? 'Pause' : 'Play'}
             >
-              {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 fill-white ml-0.5" />}
+              {isPlaying ? (
+                <Pause className="w-3 h-3" />
+              ) : (
+                <Play className="w-3 h-3 fill-white ml-0.5" />
+              )}
             </button>
             <button
               onClick={toggleMute}
               className="p-1 rounded-full bg-white/20 hover:bg-white/30 text-white transition-colors cursor-pointer"
               title={isMuted ? 'Unmute' : 'Mute'}
             >
-              {isMuted ? <VolumeX className="w-3 h-3 text-red-300" /> : <Volume2 className="w-3 h-3" />}
+              {isMuted ? (
+                <VolumeX className="w-3 h-3 text-red-300" />
+              ) : (
+                <Volume2 className="w-3 h-3" />
+              )}
             </button>
             <span className="text-[10px] font-mono text-white/80">
               {formatSeconds(currentTime)} / {formatSeconds(totalDuration || 0)}

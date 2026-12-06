@@ -43,28 +43,31 @@ export const ToolCallRenderer: React.FC<ToolCallRendererProps> = memo(
             : rawName === 'deep_research'
               ? 'deep_research'
               : [
-                  'searchWeb',
-                  'web_search',
-                  'search_web',
-                  'google_search',
-                  'duckduckgo_search',
-                  'webSearch',
-                  'search',
-                  'fetch_page_content',
-                  'read_url_content',
-                ].includes(rawName)
-              ? 'web_search'
-              : rawName;
+                    'searchWeb',
+                    'web_search',
+                    'search_web',
+                    'google_search',
+                    'duckduckgo_search',
+                    'webSearch',
+                    'search',
+                    'fetch_page_content',
+                    'read_url_content',
+                  ].includes(rawName)
+                ? 'web_search'
+                : rawName;
 
       const rawStatus = (tool.status ||
-        (isStreaming && isLast && i === toolCalls.length - 1 ? 'running' : 'completed')) as ToolStatus;
+        (isStreaming && isLast && i === toolCalls.length - 1
+          ? 'running'
+          : 'completed')) as ToolStatus;
 
       const normalizedTool: ToolCall = {
         ...tool,
         function: {
           ...(tool?.function || {}),
           name: canonical,
-          arguments: tool?.function?.arguments || (tool as any)?.args || (tool as any)?.arguments || '{}',
+          arguments:
+            tool?.function?.arguments || (tool as any)?.args || (tool as any)?.arguments || '{}',
         },
       };
 

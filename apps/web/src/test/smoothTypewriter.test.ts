@@ -218,8 +218,12 @@ describe('balanceCodeFences utility', () => {
   });
 
   it('balances unclosed tilde code fences (~)', () => {
-    expect(balanceCodeFences('~~~javascript\nconst a = 1;')).toBe('~~~javascript\nconst a = 1;\n~~~');
-    expect(balanceCodeFences('~~~javascript\nconst a = 1;\n')).toBe('~~~javascript\nconst a = 1;\n~~~');
+    expect(balanceCodeFences('~~~javascript\nconst a = 1;')).toBe(
+      '~~~javascript\nconst a = 1;\n~~~'
+    );
+    expect(balanceCodeFences('~~~javascript\nconst a = 1;\n')).toBe(
+      '~~~javascript\nconst a = 1;\n~~~'
+    );
   });
 });
 
@@ -289,4 +293,3 @@ describe('splitMarkdownBlocks utility', () => {
     expect(result.activeBlock).toBe('Active line');
   });
 });
-

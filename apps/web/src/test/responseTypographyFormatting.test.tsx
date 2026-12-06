@@ -18,11 +18,15 @@ The economic pressures of chipflation are actively catalyzing a paradigm shift.`
     const h3Elements = screen.getAllByRole('heading', { level: 3 });
     expect(h3Elements.length).toBe(2);
 
-    expect(h3Elements[0]).toHaveTextContent('Capacity Expansion and Potential Oversupply (2027–2030)');
+    expect(h3Elements[0]).toHaveTextContent(
+      'Capacity Expansion and Potential Oversupply (2027–2030)'
+    );
     expect(h3Elements[0]).toHaveClass('text-lg');
     expect(h3Elements[0]).toHaveClass('font-semibold');
 
-    expect(h3Elements[1]).toHaveTextContent('Architectural Mitigation: Small Language Models and Edge Efficiency');
+    expect(h3Elements[1]).toHaveTextContent(
+      'Architectural Mitigation: Small Language Models and Edge Efficiency'
+    );
     expect(h3Elements[1]).toHaveClass('text-lg');
   });
 
@@ -76,11 +80,25 @@ Empirical metrics.`;
     const rawContent =
       'Walt Disney Company [1] . In December 2023 [2] , Marvel executed a retooling [1] .';
     const citations = [
-      { id: '1', index: 1, title: 'Disney', url: 'https://en.wikipedia.org/wiki/The_Walt_Disney_Company', snippet: '' },
-      { id: '2', index: 2, title: 'Majors', url: 'https://en.wikipedia.org/wiki/Jonathan_Majors', snippet: '' },
+      {
+        id: '1',
+        index: 1,
+        title: 'Disney',
+        url: 'https://en.wikipedia.org/wiki/The_Walt_Disney_Company',
+        snippet: '',
+      },
+      {
+        id: '2',
+        index: 2,
+        title: 'Majors',
+        url: 'https://en.wikipedia.org/wiki/Jonathan_Majors',
+        snippet: '',
+      },
     ];
 
-    const { container } = render(<MemoizedMarkdownBlock content={rawContent} citations={citations} />);
+    const { container } = render(
+      <MemoizedMarkdownBlock content={rawContent} citations={citations} />
+    );
 
     const html = container.innerHTML;
     // Check that we don't have badge followed by space then period/comma

@@ -134,7 +134,8 @@ export const DataStorageSettings: React.FC = () => {
           <div className="space-y-0.5">
             <h3 className="text-sm font-medium text-foreground">Conversation history</h3>
             <p className="text-xs text-muted-foreground">
-              Permanently deletes all chats, branches, and folders. API keys and downloaded models remain untouched.
+              Permanently deletes all chats, branches, and folders. API keys and downloaded models
+              remain untouched.
             </p>
           </div>
           <button
@@ -180,7 +181,8 @@ export const DataStorageSettings: React.FC = () => {
                 Delete all chat history?
               </h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Saved conversations, folders, and branch structures will be permanently removed. API keys and local model weights stay intact.
+                Saved conversations, folders, and branch structures will be permanently removed. API
+                keys and local model weights stay intact.
               </p>
             </div>
 
@@ -218,7 +220,8 @@ export const DataStorageSettings: React.FC = () => {
                 Reset workspace data?
               </h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                All caches and chat conversations will be cleared. API keys and local model weights will not be removed.
+                All caches and chat conversations will be cleared. API keys and local model weights
+                will not be removed.
               </p>
             </div>
 

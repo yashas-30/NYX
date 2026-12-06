@@ -25,7 +25,9 @@ describe('Gemini Provider Model Capabilities & Reasoning Suite', () => {
   });
 
   it('implements true 1M context and 64K output for all Gemini 3.x Flash models', () => {
-    const geminiModels = GEMINI_MODELS.filter((m) => m.id.startsWith('gemini-3.') && m.id.includes('flash'));
+    const geminiModels = GEMINI_MODELS.filter(
+      (m) => m.id.startsWith('gemini-3.') && m.id.includes('flash')
+    );
     expect(geminiModels.length).toBe(6);
 
     for (const model of geminiModels) {

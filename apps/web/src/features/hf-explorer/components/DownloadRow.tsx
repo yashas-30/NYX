@@ -14,12 +14,16 @@ interface DownloadRowProps {
 
 export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: DownloadRowProps) {
   const displayName = modelId.split('/').pop() ?? modelId;
-  
+
   // Detect if this is a companion/support file download (not a loadable model)
   const lName = displayName.toLowerCase();
-  const isCompanion = lName === 'ae.safetensors' || lName === 'vae.safetensors' ||
-    lName.startsWith('clip_l') || lName.startsWith('clip_g') || lName.startsWith('t5xxl') || lName.startsWith('t5-xxl');
-
+  const isCompanion =
+    lName === 'ae.safetensors' ||
+    lName === 'vae.safetensors' ||
+    lName.startsWith('clip_l') ||
+    lName.startsWith('clip_g') ||
+    lName.startsWith('t5xxl') ||
+    lName.startsWith('t5-xxl');
 
   const progressBarColor =
     download.status === 'error'
@@ -46,7 +50,10 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-[10px] text-muted-foreground tabular-nums flex items-center gap-2">
             {download.status === 'error' ? (
-              <span className="text-red-500 font-semibold truncate max-w-[200px]" title={download.error}>
+              <span
+                className="text-red-500 font-semibold truncate max-w-[200px]"
+                title={download.error}
+              >
                 {download.error || 'Download error'}
               </span>
             ) : download.status === 'completed' ? (
@@ -54,7 +61,8 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
             ) : (
               <>
                 <span>
-                  {formatSize(download.downloaded)} / {formatSize(download.total)} · {download.progress.toFixed(0)}%
+                  {formatSize(download.downloaded)} / {formatSize(download.total)} ·{' '}
+                  {download.progress.toFixed(0)}%
                 </span>
                 {download.status === 'downloading' && (download.speed || download.eta) && (
                   <span className="text-muted-foreground/80">
@@ -115,7 +123,9 @@ export function DownloadRow({ modelId, download, onPause, onResume, onCancel }: 
       <div className="h-1 bg-muted rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-300 ${progressBarColor}`}
-          style={{ width: `${Math.max(download.progress, download.status === 'error' ? 100 : 0)}%` }}
+          style={{
+            width: `${Math.max(download.progress, download.status === 'error' ? 100 : 0)}%`,
+          }}
           role="progressbar"
           aria-valuenow={download.progress}
           aria-valuemin={0}

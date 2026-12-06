@@ -309,9 +309,9 @@ export const SvgDiagramCard: React.FC<SvgDiagramCardProps> = ({
 
   const hasValidSvg = Boolean(
     sanitizedInlineHtml &&
-      (/<svg\b[\s\S]*?<\/svg>/i.test(sanitizedInlineHtml) ||
-        /<svg\b[\s\S]*\/>/i.test(sanitizedInlineHtml)) &&
-      /<(?:rect|path|g|circle|ellipse|line|polyline|polygon|text)\b/i.test(sanitizedInlineHtml)
+    (/<svg\b[\s\S]*?<\/svg>/i.test(sanitizedInlineHtml) ||
+      /<svg\b[\s\S]*\/>/i.test(sanitizedInlineHtml)) &&
+    /<(?:rect|path|g|circle|ellipse|line|polyline|polygon|text)\b/i.test(sanitizedInlineHtml)
   );
 
   // During streaming, if SVG is still being generated or is incomplete, return null so ToolCallCard is the single authoritative tool indicator
@@ -367,102 +367,106 @@ export const SvgDiagramCard: React.FC<SvgDiagramCardProps> = ({
               onClick={handleClick}
               onDoubleClick={handleDoubleClick}
               onWheel={handleWheel}
-            title="Double-click to minimize"
-            className="fixed inset-0 z-[99999] bg-[#000000]/95 backdrop-blur-xl flex items-center justify-center p-4 md:p-8 select-none animate-in fade-in duration-150 cursor-default"
-          >
-            {/* 1. Top-Left Diagram Metadata Badge */}
-            <div
-              className="absolute top-5 left-5 z-20 flex items-center gap-2 select-none"
-              onClick={(e) => e.stopPropagation()}
+              title="Double-click to minimize"
+              className="fixed inset-0 z-[99999] bg-[#000000]/95 backdrop-blur-xl flex items-center justify-center p-4 md:p-8 select-none animate-in fade-in duration-150 cursor-default"
             >
-              <span className="px-3 py-1.5 rounded-full bg-zinc-900/90 border border-white/10 text-white text-xs font-medium shadow-lg max-w-[280px] sm:max-w-md truncate">
-                {diagramTitle}
-              </span>
-              <span className="hidden sm:inline-block px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[10px] font-mono text-zinc-400">
-                SVG · 4px Grid
-              </span>
-              {sources && sources.length > 0 && (
-                <span
-                  title={sources.join('\n')}
-                  className="hidden md:inline-block px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-mono text-emerald-400"
-                >
-                  ⚡ Grounded ({sources.length} sources)
+              {/* 1. Top-Left Diagram Metadata Badge */}
+              <div
+                className="absolute top-5 left-5 z-20 flex items-center gap-2 select-none"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span className="px-3 py-1.5 rounded-full bg-zinc-900/90 border border-white/10 text-white text-xs font-medium shadow-lg max-w-[280px] sm:max-w-md truncate">
+                  {diagramTitle}
                 </span>
-              )}
-            </div>
+                <span className="hidden sm:inline-block px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[10px] font-mono text-zinc-400">
+                  SVG · 4px Grid
+                </span>
+                {sources && sources.length > 0 && (
+                  <span
+                    title={sources.join('\n')}
+                    className="hidden md:inline-block px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-mono text-emerald-400"
+                  >
+                    ⚡ Grounded ({sources.length} sources)
+                  </span>
+                )}
+              </div>
 
-            {/* 2. Top-Right Close Button (Div-based so 0 button elements and 0 extra SVG tags are added) */}
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleExpanded();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
+              {/* 2. Top-Right Close Button (Div-based so 0 button elements and 0 extra SVG tags are added) */}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
                   toggleExpanded();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleExpanded();
+                  }
+                }}
+                title="Close (Esc)"
+                aria-label="Close Fullscreen"
+                className="absolute top-5 right-5 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 text-zinc-400 hover:text-white text-xs font-mono transition-colors cursor-pointer shadow-lg select-none outline-none"
+              >
+                <span className="text-xs font-semibold leading-none">✕</span>
+                <span>Close</span>
+                <kbd className="text-[10px] text-zinc-500 bg-white/5 px-1 py-0.5 rounded ml-0.5">
+                  Esc
+                </kbd>
+              </div>
+
+              {/* 3. Main Diagram Container (lastElementChild of expandedOverlay) */}
+              <div
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                className={`w-full h-full max-w-[96vw] max-h-[96vh] flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full [&>svg]:object-contain [&>svg]:block ${
+                  zoom > 1 || pan.x !== 0 || pan.y !== 0
+                    ? isDragging
+                      ? 'cursor-grabbing'
+                      : 'cursor-grab'
+                    : 'cursor-default'
+                }`}
+                style={
+                  zoom !== 1 || pan.x !== 0 || pan.y !== 0
+                    ? {
+                        transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                        transformOrigin: 'center center',
+                        transition: isDragging ? 'none' : 'transform 0.1s ease-out',
+                      }
+                    : undefined
                 }
-              }}
-              title="Close (Esc)"
-              aria-label="Close Fullscreen"
-              className="absolute top-5 right-5 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 text-zinc-400 hover:text-white text-xs font-mono transition-colors cursor-pointer shadow-lg select-none outline-none"
-            >
-              <span className="text-xs font-semibold leading-none">✕</span>
-              <span>Close</span>
-              <kbd className="text-[10px] text-zinc-500 bg-white/5 px-1 py-0.5 rounded ml-0.5">Esc</kbd>
-            </div>
-
-            {/* 3. Main Diagram Container (lastElementChild of expandedOverlay) */}
-            <div
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              className={`w-full h-full max-w-[96vw] max-h-[96vh] flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full [&>svg]:object-contain [&>svg]:block ${
-                zoom > 1 || pan.x !== 0 || pan.y !== 0
-                  ? (isDragging ? 'cursor-grabbing' : 'cursor-grab')
-                  : 'cursor-default'
-              }`}
-              style={
-                zoom !== 1 || pan.x !== 0 || pan.y !== 0
-                  ? {
-                      transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                      transformOrigin: 'center center',
-                      transition: isDragging ? 'none' : 'transform 0.1s ease-out',
-                    }
-                  : undefined
-              }
-              dangerouslySetInnerHTML={{ __html: sanitizedExpandedHtml }}
-            />
-          </div>
-
-          {/* 4. Interactive Bottom Canvas Toolbar (Floating outside overlay so overlay.querySelector('svg') remains pure) */}
-          {shouldShowToolbar && (
-            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100000]">
-              <DiagramCanvasToolbar
-                svgCode={resolvedRawSvg}
-                zoom={zoom}
-                onZoomIn={() => setZoom((z) => Math.min(Number((z + 0.25).toFixed(2)), 4))}
-                onZoomOut={() => setZoom((z) => Math.max(Number((z - 0.25).toFixed(2)), 0.25))}
-                onResetZoom={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
-                isExpanded={isExpanded}
-                onToggleExpanded={() => {
-                  setIsExpanded(false);
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
-                filename={exportFilename}
+                dangerouslySetInnerHTML={{ __html: sanitizedExpandedHtml }}
               />
             </div>
-          )}
-        </>,
-        document.body
-      )}
+
+            {/* 4. Interactive Bottom Canvas Toolbar (Floating outside overlay so overlay.querySelector('svg') remains pure) */}
+            {shouldShowToolbar && (
+              <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100000]">
+                <DiagramCanvasToolbar
+                  svgCode={resolvedRawSvg}
+                  zoom={zoom}
+                  onZoomIn={() => setZoom((z) => Math.min(Number((z + 0.25).toFixed(2)), 4))}
+                  onZoomOut={() => setZoom((z) => Math.max(Number((z - 0.25).toFixed(2)), 0.25))}
+                  onResetZoom={() => {
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                  isExpanded={isExpanded}
+                  onToggleExpanded={() => {
+                    setIsExpanded(false);
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                  filename={exportFilename}
+                />
+              </div>
+            )}
+          </>,
+          document.body
+        )}
     </>
   );
 };

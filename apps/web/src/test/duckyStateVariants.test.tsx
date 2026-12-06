@@ -27,47 +27,55 @@ beforeEach(() => {
 });
 
 import { DuckyIcon } from '../components/loading-ui/DuckyIcon';
-import { ErrorRenderer, classifyErrorMessage } from '../features/chat/components/MessageBubble/ErrorRenderer';
+import {
+  ErrorRenderer,
+  classifyErrorMessage,
+} from '../features/chat/components/MessageBubble/ErrorRenderer';
 import { MessageBubble } from '../features/chat/components/MessageBubble';
 import { ChatMessage } from '../infrastructure/types';
 
 describe('classifyErrorMessage', () => {
   it('correctly classifies daily quota errors', () => {
-    const geminiDailyQuota = "Resource has been exhausted (check quota). Quota exceeded for quota metric 'Generate Content API requests per day'";
+    const geminiDailyQuota =
+      "Resource has been exhausted (check quota). Quota exceeded for quota metric 'Generate Content API requests per day'";
     expect(classifyErrorMessage(geminiDailyQuota).isDailyQuota).toBe(true);
     expect(classifyErrorMessage(geminiDailyQuota).isRateLimit).toBe(false);
 
-    const openaiQuota = "You exceeded your current quota, please check your plan and billing details";
+    const openaiQuota =
+      'You exceeded your current quota, please check your plan and billing details';
     expect(classifyErrorMessage(openaiQuota).isDailyQuota).toBe(true);
 
-    const claudeCredits = "Your credit balance is too low to access the Claude API";
+    const claudeCredits = 'Your credit balance is too low to access the Claude API';
     expect(classifyErrorMessage(claudeCredits).isDailyQuota).toBe(true);
 
-    const genericDailyLimit = "Daily limit reached for free tier";
+    const genericDailyLimit = 'Daily limit reached for free tier';
     expect(classifyErrorMessage(genericDailyLimit).isDailyQuota).toBe(true);
 
-    const openRouterCredits = "Request failed (402): This request requires more credits, or fewer max_tokens. You requested up to 16384 tokens, but can only afford 413. To increase, visit https://openrouter.ai/settings/credits and upgrade to a paid account";
+    const openRouterCredits =
+      'Request failed (402): This request requires more credits, or fewer max_tokens. You requested up to 16384 tokens, but can only afford 413. To increase, visit https://openrouter.ai/settings/credits and upgrade to a paid account';
     expect(classifyErrorMessage(openRouterCredits).isDailyQuota).toBe(true);
     expect(classifyErrorMessage(openRouterCredits).isRateLimit).toBe(false);
 
-    const openRouterInsufficient = "Request failed (402): User has insufficient credits";
+    const openRouterInsufficient = 'Request failed (402): User has insufficient credits';
     expect(classifyErrorMessage(openRouterInsufficient).isDailyQuota).toBe(true);
     expect(classifyErrorMessage(openRouterInsufficient).isRateLimit).toBe(false);
   });
 
   it('correctly classifies rate limit (429) errors without daily quota', () => {
-    const rateLimit429 = "Request failed (429): Too many requests. Please retry in 20s.";
+    const rateLimit429 = 'Request failed (429): Too many requests. Please retry in 20s.';
     expect(classifyErrorMessage(rateLimit429).isRateLimit).toBe(true);
     expect(classifyErrorMessage(rateLimit429).isDailyQuota).toBe(false);
 
-    const googleStudioRateLimit = "Google AI Studio rate limit (429 - RESOURCE_EXHAUSTED): You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.7-flash. Please retry in 9.708689312s.";
+    const googleStudioRateLimit =
+      'Google AI Studio rate limit (429 - RESOURCE_EXHAUSTED): You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.7-flash. Please retry in 9.708689312s.';
     expect(classifyErrorMessage(googleStudioRateLimit).isRateLimit).toBe(true);
     expect(classifyErrorMessage(googleStudioRateLimit).isDailyQuota).toBe(false);
 
-    const highDemand = "The server is currently experiencing high demand. Please try again shortly.";
+    const highDemand =
+      'The server is currently experiencing high demand. Please try again shortly.';
     expect(classifyErrorMessage(highDemand).isRateLimit).toBe(true);
 
-    const generic429 = "Error: 429 Too Many Requests";
+    const generic429 = 'Error: 429 Too Many Requests';
     expect(classifyErrorMessage(generic429).isRateLimit).toBe(true);
   });
 
@@ -78,7 +86,8 @@ describe('classifyErrorMessage', () => {
     expect(res.isDailyQuota).toBe(false);
     expect(res.isRateLimit).toBe(false);
 
-    const deprecated = "This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.6-flash";
+    const deprecated =
+      'This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.6-flash';
     const depRes = classifyErrorMessage(deprecated);
     expect(depRes.isModelNotFound).toBe(true);
     expect(depRes.isDailyQuota).toBe(false);
@@ -86,7 +95,7 @@ describe('classifyErrorMessage', () => {
   });
 
   it('returns false for all flags on generic errors', () => {
-    const generic = "Network connection lost";
+    const generic = 'Network connection lost';
     const res = classifyErrorMessage(generic);
     expect(res.isDailyQuota).toBe(false);
     expect(res.isRateLimit).toBe(false);
@@ -97,15 +106,15 @@ describe('classifyErrorMessage', () => {
 describe('ErrorRenderer Component', () => {
   it('renders daily quota exceeded state with professional copy', () => {
     render(
-      <ErrorRenderer
-        content="Quota exceeded for quota metric 'Generate Content API requests per day'"
-      />
+      <ErrorRenderer content="Quota exceeded for quota metric 'Generate Content API requests per day'" />
     );
 
     expect(screen.getByText('Daily Quota Exceeded')).toBeInTheDocument();
     expect(screen.getByText('Quota Exceeded')).toBeInTheDocument();
     expect(
-      screen.getByText(/Daily quota exceeded\. Please change the provider or switch to an offline local model/i)
+      screen.getByText(
+        /Daily quota exceeded\. Please change the provider or switch to an offline local model/i
+      )
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Switch provider or choose a local GGUF model to continue/i)
@@ -114,19 +123,17 @@ describe('ErrorRenderer Component', () => {
 
   it('renders rate limit exceeded state with professional copy', () => {
     render(
-      <ErrorRenderer
-        content="Request failed (429): Rate limit exceeded. Too many requests."
-      />
+      <ErrorRenderer content="Request failed (429): Rate limit exceeded. Too many requests." />
     );
 
     expect(screen.getByText('Rate Limit Exceeded')).toBeInTheDocument();
     expect(screen.getByText('Too Many Requests (429)')).toBeInTheDocument();
     expect(
-      screen.getByText(/Too many requests have been sent in a short period\. Rate limit exceeded\./i)
+      screen.getByText(
+        /Too many requests have been sent in a short period\. Rate limit exceeded\./i
+      )
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Wait a moment or switch to an alternate model/i)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Wait a moment or switch to an alternate model/i)).toBeInTheDocument();
   });
 });
 
@@ -258,7 +265,9 @@ describe('MessageBubble Stopped Attribution & Avatar Variants', () => {
     expect(screen.getByLabelText('Daily Quota Exceeded Icon')).toBeInTheDocument();
     expect(screen.getByText('Daily Quota Exceeded')).toBeInTheDocument();
     expect(
-      screen.getByText(/Daily quota exceeded\. Please change the provider or switch to an offline local model/i)
+      screen.getByText(
+        /Daily quota exceeded\. Please change the provider or switch to an offline local model/i
+      )
     ).toBeInTheDocument();
   });
 
@@ -285,7 +294,9 @@ describe('MessageBubble Stopped Attribution & Avatar Variants', () => {
     expect(screen.getByLabelText('Rate Limit Exceeded Icon')).toBeInTheDocument();
     expect(screen.getByText('Rate Limit Exceeded')).toBeInTheDocument();
     expect(
-      screen.getByText(/Too many requests have been sent in a short period\. Rate limit exceeded\./i)
+      screen.getByText(
+        /Too many requests have been sent in a short period\. Rate limit exceeded\./i
+      )
     ).toBeInTheDocument();
   });
 
@@ -309,7 +320,9 @@ describe('MessageBubble Stopped Attribution & Avatar Variants', () => {
     );
 
     expect(screen.getByLabelText('Chubby Yellow Duck Mascot')).toBeInTheDocument();
-    expect(screen.getAllByTitle('NYX Assistant (Hover to track, click to boop)').length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByTitle('NYX Assistant (Hover to track, click to boop)').length
+    ).toBeGreaterThan(0);
   });
 
   it('renders DuckyIcon error avatar when message has an engine execution error', () => {
@@ -343,7 +356,8 @@ describe('Session Persistence: Restored Error & Stopped Messages Across App Rest
     const restoredErrorMsg: ChatMessage = {
       id: 'restored-quota-err',
       role: 'assistant',
-      content: "Resource has been exhausted (check quota). Quota exceeded for quota metric 'Generate Content API requests per day'",
+      content:
+        "Resource has been exhausted (check quota). Quota exceeded for quota metric 'Generate Content API requests per day'",
       status: 'error',
       timestamp: 1726000000000,
     };
@@ -448,7 +462,8 @@ describe('Session Persistence: Restored Error & Stopped Messages Across App Rest
     const legacyErrorMsg: ChatMessage = {
       id: 'legacy-quota-err',
       role: 'assistant',
-      content: "Error: Resource has been exhausted (check quota). Quota exceeded for quota metric 'Generate Content API requests per day'",
+      content:
+        "Error: Resource has been exhausted (check quota). Quota exceeded for quota metric 'Generate Content API requests per day'",
       timestamp: 1726000004000,
     };
 
@@ -468,4 +483,3 @@ describe('Session Persistence: Restored Error & Stopped Messages Across App Rest
     expect(screen.getByText('Daily Quota Exceeded')).toBeInTheDocument();
   });
 });
-

@@ -133,7 +133,8 @@ function CleanQuantSelector({
           outline: 'none',
         }}
         onMouseEnter={(e) => {
-          if (!isOpen) (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-strong)';
+          if (!isOpen)
+            (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-strong)';
         }}
         onMouseLeave={(e) => {
           if (!isOpen) (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border)';

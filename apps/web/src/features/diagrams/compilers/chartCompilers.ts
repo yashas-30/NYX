@@ -75,7 +75,9 @@ export function compilePieDonutChart(
     `${isDonut ? 'Donut' : 'Pie'} chart illustrating ${title} with ${segments.length} proportional segments.`
   );
   out += '\n' + renderSvgDefs(ctx);
-  out += '\n' + renderSvgHeader(ctx, isDonut ? 'DONUT CHART · PART-OF-WHOLE' : 'PIE CHART · PART-OF-WHOLE');
+  out +=
+    '\n' +
+    renderSvgHeader(ctx, isDonut ? 'DONUT CHART · PART-OF-WHOLE' : 'PIE CHART · PART-OF-WHOLE');
 
   out += '\n  <!-- Pie Slices -->';
   let startAngle = -Math.PI / 2;
@@ -106,7 +108,9 @@ export function compilePieDonutChart(
       pathD = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
     }
 
-    paths.push(`  <path d="${pathD}" fill="${color}" stroke="${tokens.paper}" stroke-width="${isFocal ? 1.5 : 1}" />`);
+    paths.push(
+      `  <path d="${pathD}" fill="${color}" stroke="${tokens.paper}" stroke-width="${isFocal ? 1.5 : 1}" />`
+    );
 
     // Slice percentage label inside slice if fraction >= 8%
     if (fraction >= 0.08) {
@@ -114,7 +118,9 @@ export function compilePieDonutChart(
       const labelR = r * (isDonut ? 0.74 : 0.65);
       const lx = cx + labelR * Math.cos(midA);
       const ly = cy + labelR * Math.sin(midA);
-      labels.push(`  <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" fill="#ffffff" font-family="'Geist Mono', monospace" font-size="11" font-weight="600" text-anchor="middle">${Math.round(fraction * 100)}%</text>`);
+      labels.push(
+        `  <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" fill="#ffffff" font-family="'Geist Mono', monospace" font-size="11" font-weight="600" text-anchor="middle">${Math.round(fraction * 100)}%</text>`
+      );
     }
 
     startAngle = endAngle;
@@ -155,11 +161,7 @@ export function compilePieDonutChart(
 // ---------------------------------------------------------------------------
 // BAR / COLUMN CHART & DUMBBELL VARIANT (type-bar.md)
 // ---------------------------------------------------------------------------
-export function compileBarChart(
-  prompt: string,
-  ctx: CompilerContext,
-  isDumbbell = false
-): string {
+export function compileBarChart(prompt: string, ctx: CompilerContext, isDumbbell = false): string {
   const { title, tokens, viewBox, theme } = ctx;
   const palette = getSeriesPalette(theme);
   let segments = extractDataSeries(prompt);
@@ -182,7 +184,12 @@ export function compileBarChart(
     `Bar chart visualization for ${title} representing ${segments.length} comparative categories.`
   );
   out += '\n' + renderSvgDefs(ctx);
-  out += '\n' + renderSvgHeader(ctx, isDumbbell ? 'DUMBBELL CHART · TWO-STATE COMPARISON' : 'BAR CHART · DISCRETE COMPARISON');
+  out +=
+    '\n' +
+    renderSvgHeader(
+      ctx,
+      isDumbbell ? 'DUMBBELL CHART · TWO-STATE COMPARISON' : 'BAR CHART · DISCRETE COMPARISON'
+    );
 
   const maxVal = Math.max(...segments.map((s) => s.value)) * 1.15;
   const left = 80;
@@ -218,7 +225,8 @@ export function compileBarChart(
     const bx = g4(left + idx * pitch + (pitch - barW) / 2);
     const barH = g4((seg.value / maxVal) * chartH);
     const by = top + chartH - barH;
-    const isFocal = idx === segments.findIndex((s) => s.value === Math.max(...segments.map((x) => x.value)));
+    const isFocal =
+      idx === segments.findIndex((s) => s.value === Math.max(...segments.map((x) => x.value)));
 
     const fill = isFocal ? tokens.accentTint : tokens.paper2;
     const stroke = isFocal ? tokens.accent : tokens.ruleSolid;
@@ -294,7 +302,10 @@ export function compileLineChart(prompt: string, ctx: CompilerContext): string {
   });
 
   // Area under curve (subtle accent tint)
-  const areaD = `M ${pts[0].x} ${top + chartH} ` + pts.map((p) => `L ${p.x} ${p.y}`).join(' ') + ` L ${pts[pts.length - 1].x} ${top + chartH} Z`;
+  const areaD =
+    `M ${pts[0].x} ${top + chartH} ` +
+    pts.map((p) => `L ${p.x} ${p.y}`).join(' ') +
+    ` L ${pts[pts.length - 1].x} ${top + chartH} Z`;
   out += `\n  <path d="${areaD}" fill="${tokens.accentTint}" opacity="0.6" />`;
 
   // Polyline stroke
@@ -309,7 +320,9 @@ export function compileLineChart(prompt: string, ctx: CompilerContext): string {
   <text x="${p.x}" y="${top + chartH + 18}" fill="${tokens.muted}" font-family="'Geist', sans-serif" font-size="10" text-anchor="middle">${escXml(p.label)}</text>`;
   });
 
-  out += '\n' + renderLegendStrip([{ label: 'Primary Trend', color: tokens.accent, shape: 'line' }], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip([{ label: 'Primary Trend', color: tokens.accent, shape: 'line' }], ctx);
   out += '\n</svg>';
   return out;
 }
@@ -346,7 +359,9 @@ export function compileScatterBubbleChart(
     `${isBubble ? 'Bubble' : 'Scatter'} plot for ${title} correlating distribution across two metrics.`
   );
   out += '\n' + renderSvgDefs(ctx);
-  out += '\n' + renderSvgHeader(ctx, isBubble ? 'BUBBLE CHART · AREA MAGNITUDE' : 'SCATTER PLOT · CORRELATION');
+  out +=
+    '\n' +
+    renderSvgHeader(ctx, isBubble ? 'BUBBLE CHART · AREA MAGNITUDE' : 'SCATTER PLOT · CORRELATION');
 
   // Axes and grid
   for (let i = 0; i <= 4; i++) {
@@ -376,10 +391,15 @@ export function compileScatterBubbleChart(
   <text x="${px}" y="${py - r - 7}" fill="${isFocal ? tokens.accent : tokens.ink}" font-family="'Geist Mono', monospace" font-size="8" font-weight="600" text-anchor="middle">${escXml(pt.name.slice(0, 12).toUpperCase())}</text>`;
   });
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Focal Cluster', color: tokens.accent, shape: 'circle' },
-    { label: 'Observation Point', color: tokens.muted, shape: 'circle' },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Focal Cluster', color: tokens.accent, shape: 'circle' },
+        { label: 'Observation Point', color: tokens.muted, shape: 'circle' },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -466,7 +486,12 @@ export function compileRadarPolarChart(
     `${isPolar ? 'Polar' : 'Radar'} multi-axial evaluation chart for ${title}.`
   );
   out += '\n' + renderSvgDefs(ctx);
-  out += '\n' + renderSvgHeader(ctx, isPolar ? 'POLAR CHART · CYCLIC MAGNITUDE' : 'RADAR CHART · MULTI-CRITERIA');
+  out +=
+    '\n' +
+    renderSvgHeader(
+      ctx,
+      isPolar ? 'POLAR CHART · CYCLIC MAGNITUDE' : 'RADAR CHART · MULTI-CRITERIA'
+    );
 
   // Concentric polygon gridlines (4 concentric levels)
   for (let lvl = 1; lvl <= 4; lvl++) {
@@ -504,10 +529,15 @@ export function compileRadarPolarChart(
   // Data Series Polygon
   out += `\n  <polygon points="${seriesPolygonPts.join(' ')}" fill="${tokens.accentTint}" stroke="${tokens.accent}" stroke-width="1.8" />`;
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Evaluated Benchmark', color: tokens.accent, shape: 'rect' },
-    { label: 'Standard Baseline', color: tokens.muted, shape: 'line' },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Evaluated Benchmark', color: tokens.accent, shape: 'rect' },
+        { label: 'Standard Baseline', color: tokens.muted, shape: 'line' },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -527,7 +557,9 @@ export function compileSankeyChart(prompt: string, ctx: CompilerContext): string
   out += '\n' + renderSvgDefs(ctx);
   out += '\n' + renderSvgHeader(ctx, 'SANKEY DIAGRAM · FLOW SPLIT & MERGE');
 
-  const x1 = 120, x2 = 460, x3 = 800;
+  const x1 = 120,
+    x2 = 460,
+    x3 = 800;
   const nodeW = 14;
 
   // Column 1 Node
@@ -547,10 +579,15 @@ export function compileSankeyChart(prompt: string, ctx: CompilerContext): string
   <path d="M ${x1 + nodeW} 140 C ${(x1 + x2) / 2} 140, ${(x1 + x2) / 2} 140, ${x2} 140 L ${x2} 300 C ${(x1 + x2) / 2} 300, ${(x1 + x2) / 2} 320, ${x1 + nodeW} 320 Z" fill="${tokens.accentTint}" stroke="${tokens.accent}" stroke-width="0.8" opacity="0.85" />
   <path d="M ${x1 + nodeW} 320 C ${(x1 + x2) / 2} 320, ${(x1 + x2) / 2} 340, ${x2} 340 L ${x2} 420 C ${(x1 + x2) / 2} 420, ${(x1 + x2) / 2} 420, ${x1 + nodeW} 420 Z" fill="${tokens.paper2}" stroke="${tokens.ruleSolid}" stroke-width="0.8" opacity="0.85" />`;
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Primary Dynamic Pipeline', color: tokens.accent },
-    { label: 'Edge Cache Pipeline', color: tokens.muted },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Primary Dynamic Pipeline', color: tokens.accent },
+        { label: 'Edge Cache Pipeline', color: tokens.muted },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }

@@ -12,14 +12,7 @@ import { parseSync } from '@slidev/parser';
 // TYPES & GRAMMAR CONTRACT
 // ============================================================================
 
-export type SlideLayout =
-  | 'cover'
-  | 'two-cols'
-  | 'fact'
-  | 'quote'
-  | 'section'
-  | 'end'
-  | 'default';
+export type SlideLayout = 'cover' | 'two-cols' | 'fact' | 'quote' | 'section' | 'end' | 'default';
 
 export interface SlideInfo {
   index: number;
@@ -63,10 +56,7 @@ function parseYamlBlock(yamlStr: string): Record<string, any> {
     let val: any = trimmed.slice(colonIdx + 1).trim();
 
     // Strip wrapping quotes
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     } else if (val === 'true') {
       val = true;
@@ -90,7 +80,10 @@ function parseYamlBlock(yamlStr: string): Record<string, any> {
 export function isYamlBlock(str: string): boolean {
   const trimmed = str.trim();
   if (!trimmed) return false;
-  const lines = trimmed.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = trimmed
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
   if (lines.length === 0) return false;
 
   let hasKeyValue = false;
@@ -310,9 +303,7 @@ export function parseSlidevMarkdown(rawMarkdown: string): SlidevDeck {
 
         const titleMatch = cleanContent.match(/^#+\s+(.+)$/m);
         const slideTitle =
-          slideFm.title ||
-          slide.title ||
-          (titleMatch ? titleMatch[1].trim() : `Slide ${idx + 1}`);
+          slideFm.title || slide.title || (titleMatch ? titleMatch[1].trim() : `Slide ${idx + 1}`);
 
         slides.push({
           index: idx + 1,
@@ -327,10 +318,7 @@ export function parseSlidevMarkdown(rawMarkdown: string): SlidevDeck {
         });
       });
 
-      const deckTitle =
-        headmatter.title ||
-        slides[0]?.title ||
-        'Slidev Presentation';
+      const deckTitle = headmatter.title || slides[0]?.title || 'Slidev Presentation';
       const theme = headmatter.theme || 'seriph';
 
       return {
@@ -421,7 +409,10 @@ export function parseSlidevMarkdown(rawMarkdown: string): SlidevDeck {
     pendingFrontmatter = {};
   }
 
-  if (rawSlides.length === 0 && (Object.keys(headmatter).length > 0 || Object.keys(pendingFrontmatter).length > 0)) {
+  if (
+    rawSlides.length === 0 &&
+    (Object.keys(headmatter).length > 0 || Object.keys(pendingFrontmatter).length > 0)
+  ) {
     rawSlides.push({
       raw: '',
       content: `# ${headmatter.title || pendingFrontmatter.title || 'Presentation'}`,
@@ -441,8 +432,7 @@ export function parseSlidevMarkdown(rawMarkdown: string): SlidevDeck {
 
     const { cleanContent, notes } = extractPresenterNotes(slideContent);
     const titleMatch = cleanContent.match(/^#+\s+(.+)$/m);
-    const slideTitle =
-      slideFm.title || (titleMatch ? titleMatch[1].trim() : `Slide ${idx + 1}`);
+    const slideTitle = slideFm.title || (titleMatch ? titleMatch[1].trim() : `Slide ${idx + 1}`);
 
     let layout: SlideLayout = (slideFm.layout as SlideLayout) || 'default';
     if (!slideFm.layout && idx === 0) {

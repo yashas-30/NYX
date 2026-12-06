@@ -32,10 +32,17 @@ export function compileDataModelSchema(
     `${isPhysical ? 'Database physical schema' : 'Entity relationship model'} for ${title} illustrating entities, keys, and foreign cardinality.`
   );
   out += '\n' + renderSvgDefs(ctx);
-  out += '\n' + renderSvgHeader(ctx, isPhysical ? 'DATABASE SCHEMA · PHYSICAL TABLES' : 'ER MODEL · DOMAIN ENTITIES');
+  out +=
+    '\n' +
+    renderSvgHeader(
+      ctx,
+      isPhysical ? 'DATABASE SCHEMA · PHYSICAL TABLES' : 'ER MODEL · DOMAIN ENTITIES'
+    );
 
   const rawEntities = extractEntityList(prompt, ['users', 'orders', 'order_items']);
-  const entNames = (rawEntities.length >= 2 ? rawEntities : ['users', 'orders', 'order_items']).slice(0, 3);
+  const entNames = (
+    rawEntities.length >= 2 ? rawEntities : ['users', 'orders', 'order_items']
+  ).slice(0, 3);
   const entities = entNames.map((name, i) => ({
     name: name.toLowerCase().replace(/\s+/g, '_'),
     tag: isPhysical ? 'TABLE' : 'ENTITY',
@@ -43,8 +50,18 @@ export function compileDataModelSchema(
     y: 120,
     fields: [
       { name: '# id', type: 'UUID PK' },
-      ...(i > 0 ? [{ name: `→ ${entNames[i - 1].toLowerCase().replace(/s$/, '').replace(/\s+/g, '_')}_id`, type: 'UUID FK' }] : []),
-      { name: i === 0 ? 'email' : i === 1 ? 'total_cents' : 'quantity', type: i === 1 || i === 2 ? 'INT' : 'VARCHAR(255)' },
+      ...(i > 0
+        ? [
+            {
+              name: `→ ${entNames[i - 1].toLowerCase().replace(/s$/, '').replace(/\s+/g, '_')}_id`,
+              type: 'UUID FK',
+            },
+          ]
+        : []),
+      {
+        name: i === 0 ? 'email' : i === 1 ? 'total_cents' : 'quantity',
+        type: i === 1 || i === 2 ? 'INT' : 'VARCHAR(255)',
+      },
       { name: i === 0 ? 'created_at' : 'status', type: i === 0 ? 'TIMESTAMP' : 'VARCHAR(32)' },
     ],
     focal: i === 0,
@@ -87,22 +104,29 @@ export function compileDataModelSchema(
   for (let i = 0; i < entities.length - 1; i++) {
     const e1 = entities[i];
     const e2 = entities[i + 1];
-    out += '\n' + renderElbowConnector(
-      e1.x + tableW,
-      e1.y + 60,
-      e2.x,
-      e2.y + 60,
-      { label: i === 0 ? 'PLACES' : 'CONTAINS', focal: i === 0 },
-      ctx
-    );
+    out +=
+      '\n' +
+      renderElbowConnector(
+        e1.x + tableW,
+        e1.y + 60,
+        e2.x,
+        e2.y + 60,
+        { label: i === 0 ? 'PLACES' : 'CONTAINS', focal: i === 0 },
+        ctx
+      );
     out += `\n  <text x="${e1.x + tableW + 12}" y="${e1.y + 54}" fill="${tokens.muted}" font-family="'Geist Mono', monospace" font-size="8">1</text>
   <text x="${e2.x - 14}" y="${e2.y + 54}" fill="${tokens.muted}" font-family="'Geist Mono', monospace" font-size="8">N</text>`;
   }
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Aggregate Root Entity', color: tokens.accent },
-    { label: 'Foreign Key Relation', color: tokens.muted, shape: 'line' },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Aggregate Root Entity', color: tokens.accent },
+        { label: 'Foreign Key Relation', color: tokens.muted, shape: 'line' },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -137,7 +161,9 @@ export function compileDataFlowPipeline(prompt: string, ctx: CompilerContext): s
 
   stages.forEach((s, idx) => {
     const cx = g4(60 + idx * colPitch);
-    out += '\n' + `  <!-- Stage ${idx + 1}: ${s.name} -->
+    out +=
+      '\n' +
+      `  <!-- Stage ${idx + 1}: ${s.name} -->
   <rect x="${cx - cardW / 2}" y="${cardY}" width="${cardW}" height="${cardH}" rx="6" fill="${tokens.paper}" />
   <rect x="${cx - cardW / 2}" y="${cardY}" width="${cardW}" height="${cardH}" rx="6" fill="${s.focal ? tokens.accentTint : tokens.paper2}" stroke="${s.focal ? tokens.accent : tokens.ruleSolid}" stroke-width="1" />
   <rect x="${cx - cardW / 2 + 8}" y="${cardY + 6}" width="44" height="12" rx="2" fill="transparent" stroke="${s.focal ? tokens.accent : tokens.muted}" stroke-width="0.8" />
@@ -147,21 +173,28 @@ export function compileDataFlowPipeline(prompt: string, ctx: CompilerContext): s
 
     if (idx < n - 1) {
       const nextCx = g4(60 + (idx + 1) * colPitch);
-      out += '\n' + renderElbowConnector(
-        cx + cardW / 2,
-        cardY + cardH / 2,
-        nextCx - cardW / 2,
-        cardY + cardH / 2,
-        { label: 'STREAM', focal: idx === 1 },
-        ctx
-      );
+      out +=
+        '\n' +
+        renderElbowConnector(
+          cx + cardW / 2,
+          cardY + cardH / 2,
+          nextCx - cardW / 2,
+          cardY + cardH / 2,
+          { label: 'STREAM', focal: idx === 1 },
+          ctx
+        );
     }
   });
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Stateful Stream Processing', color: tokens.accent },
-    { label: 'Event Flow Pipeline', color: tokens.muted, shape: 'line' },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Stateful Stream Processing', color: tokens.accent },
+        { label: 'Event Flow Pipeline', color: tokens.muted, shape: 'line' },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }

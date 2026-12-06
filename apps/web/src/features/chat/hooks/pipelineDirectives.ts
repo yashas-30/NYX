@@ -58,17 +58,12 @@ export function enrichPipelineSystemInstruction(options: PipelineDirectiveOption
     isDeviceOnline,
   } = options;
 
-  const isDiagramTarget =
-    (promptCat as string) === 'diagram' || isDiagramReq;
-  const isPresentationTarget =
-    (promptCat as string) === 'presentation' || isPresentationReq;
-  const isMediaSearchOnly =
-    isExplicitMediaSearch && !isDiagramTarget && !isPresentationTarget;
+  const isDiagramTarget = (promptCat as string) === 'diagram' || isDiagramReq;
+  const isPresentationTarget = (promptCat as string) === 'presentation' || isPresentationReq;
+  const isMediaSearchOnly = isExplicitMediaSearch && !isDiagramTarget && !isPresentationTarget;
 
   const temporalDirective = `[Temporal Anchor]: The current date is ${now.toISOString().slice(0, 10)}.`;
-  let enriched = baseInstruction
-    ? `${temporalDirective}\n\n${baseInstruction}`
-    : temporalDirective;
+  let enriched = baseInstruction ? `${temporalDirective}\n\n${baseInstruction}` : temporalDirective;
 
   if (isCodeEditRequest || promptCat === 'code') {
     const codeDirective = [
@@ -328,9 +323,7 @@ export function filterPipelineTools<T extends { function: { name: string } }>(
   }
 
   if (isExplicitMediaSearch) {
-    return tools.filter(
-      (t) => !webSearchResults && t.function.name === 'web_search'
-    );
+    return tools.filter((t) => !webSearchResults && t.function.name === 'web_search');
   }
 
   if (webSearchResults) {

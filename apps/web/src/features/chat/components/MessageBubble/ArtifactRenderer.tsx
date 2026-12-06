@@ -2,10 +2,7 @@ import React, { memo, useState, useMemo } from 'react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { SvgDiagramCard } from '@src/features/diagrams';
 import { Presentation } from 'lucide-react';
-import {
-  SlidevPresentationModal,
-  parseSlidevMarkdown,
-} from '@src/tools';
+import { SlidevPresentationModal, parseSlidevMarkdown } from '@src/tools';
 
 export interface VisualAttachment {
   id: string;
@@ -97,7 +94,12 @@ export const ArtifactRenderer: React.FC<VisualAttachmentRendererProps> = memo(
                 key={`streaming-${i}`}
                 className="my-1.5 flex items-center gap-2.5 px-4 py-2 rounded-full w-fit bg-card border border-border select-none shadow-sm"
               >
-                <ThinkingOrb state="working" size={20} theme="dark" className="shrink-0 scale-125" />
+                <ThinkingOrb
+                  state="working"
+                  size={20}
+                  theme="dark"
+                  className="shrink-0 scale-125"
+                />
                 <span className="text-[14px] font-normal text-foreground tracking-tight">
                   Designing visual artifact....
                 </span>

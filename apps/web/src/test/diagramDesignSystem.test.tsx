@@ -47,11 +47,15 @@ describe('Diagram Design System Specification', () => {
     it('infers theme from prompt text', () => {
       expect(parseDiagramOptions('Create a sequence diagram in dark mode').theme).toBe('dark');
       expect(parseDiagramOptions('Draw a flowchart on light paper').theme).toBe('light');
-      expect(parseDiagramOptions('Generate a terminal CLI style architecture map').theme).toBe('terminal');
+      expect(parseDiagramOptions('Generate a terminal CLI style architecture map').theme).toBe(
+        'terminal'
+      );
     });
 
     it('infers size preset from prompt text', () => {
-      expect(parseDiagramOptions('Create a slide 16:9 diagram for keynote').size).toBe('slide-16x9');
+      expect(parseDiagramOptions('Create a slide 16:9 diagram for keynote').size).toBe(
+        'slide-16x9'
+      );
       expect(parseDiagramOptions('Wide full-width canvas diagram').size).toBe('doc-wide');
       expect(parseDiagramOptions('OpenGraph link preview card for twitter').size).toBe('social-og');
       expect(parseDiagramOptions('Default overview').size).toBe('doc-inline');
@@ -59,7 +63,9 @@ describe('Diagram Design System Specification', () => {
 
     it('infers diagram visual type from prompt text', () => {
       expect(parseDiagramOptions('Show sequence diagram of auth flow').type).toBe('sequence');
-      expect(parseDiagramOptions('Draw a flowchart for user signup decisions').type).toBe('flowchart');
+      expect(parseDiagramOptions('Draw a flowchart for user signup decisions').type).toBe(
+        'flowchart'
+      );
       expect(parseDiagramOptions('Generate ER diagram for ecommerce entities').type).toBe('er');
       expect(parseDiagramOptions('Show physical db schema with SQL types').type).toBe('db-schema');
       expect(parseDiagramOptions('State machine lifecycle of an order').type).toBe('state');
@@ -68,10 +74,18 @@ describe('Diagram Design System Specification', () => {
     });
 
     it('infers detail and audience', () => {
-      expect(parseDiagramOptions('Faithful detailed architecture for developers').detail).toBe('faithful');
-      expect(parseDiagramOptions('Faithful detailed architecture for developers').audience).toBe('engineer');
-      expect(parseDiagramOptions('High-level simplified overview for executive leadership').detail).toBe('simplified');
-      expect(parseDiagramOptions('High-level simplified overview for executive leadership').audience).toBe('executive');
+      expect(parseDiagramOptions('Faithful detailed architecture for developers').detail).toBe(
+        'faithful'
+      );
+      expect(parseDiagramOptions('Faithful detailed architecture for developers').audience).toBe(
+        'engineer'
+      );
+      expect(
+        parseDiagramOptions('High-level simplified overview for executive leadership').detail
+      ).toBe('simplified');
+      expect(
+        parseDiagramOptions('High-level simplified overview for executive leadership').audience
+      ).toBe('executive');
     });
   });
 
@@ -429,7 +443,8 @@ describe('Diagram Design System Specification', () => {
 
   describe('SvgDiagramCard Component Rendering', () => {
     it('renders SVG passed inside markdown code fence', () => {
-      const fencedSvg = '```diagram-design\n<svg viewBox="0 0 300 200"><rect fill="#eb6c36"/></svg>\n```';
+      const fencedSvg =
+        '```diagram-design\n<svg viewBox="0 0 300 200"><rect fill="#eb6c36"/></svg>\n```';
       const { container } = render(<SvgDiagramCard svgCode={fencedSvg} />);
 
       const card = screen.getByTitle('Double-click to expand');

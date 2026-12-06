@@ -67,7 +67,9 @@ export function parseDiagramOptions(prompt: string): DiagramPromptOptions {
   let audience: DiagramAudience = 'mixed';
   if (/\b(?:engineers?|developers?|programmers?|technical|devops|backend|sre)\b/i.test(p)) {
     audience = 'engineer';
-  } else if (/\b(?:executives?|leadership|c-level|ceo|cto|cio|investors?|stakeholders?)\b/i.test(p)) {
+  } else if (
+    /\b(?:executives?|leadership|c-level|ceo|cto|cio|investors?|stakeholders?)\b/i.test(p)
+  ) {
     audience = 'executive';
   }
 
@@ -537,7 +539,7 @@ export function buildDiagramSystemPrompt(options?: DiagramPromptOptions): string
     '  - PRIMARY DELIVERABLE: Call the `diagram_design` tool with `type`, `title`, `prompt`, and `mermaid` (or `svg`).',
     '  - Supply `mermaid` syntax (e.g. flowchart LR, sequenceDiagram, erDiagram) or detailed prompt arrow chains specifying the exact domain entities, services, databases, and relationships requested.',
     '  - Pass all relevant data in `prompt` — labels, values, percentages, entities, relationships.',
-    '  - Do NOT call `diagram_design` with only a title and empty prompt. Include the user\'s full data/description and custom mermaid/flow graph.',
+    "  - Do NOT call `diagram_design` with only a title and empty prompt. Include the user's full data/description and custom mermaid/flow graph.",
     '  - STRICTLY FORBIDDEN: Never output Python or matplotlib scripts. Call the `diagram_design` tool directly (or output within a ```diagram-design block if tool calling is unavailable). Never output a text description instead of calling the tool.',
     '  - Never output conversational meta-commentary, apologies, or tool announcements. Call the tool directly.',
   ]

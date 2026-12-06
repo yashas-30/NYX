@@ -98,11 +98,7 @@ export function renderSvgDefs(ctx: CompilerContext): string {
 }
 
 /** Accessible SVG root wrapper per SKILL.md §12 */
-export function renderSvgRootOpen(
-  id: string,
-  ctx: CompilerContext,
-  description: string
-): string {
+export function renderSvgRootOpen(id: string, ctx: CompilerContext, description: string): string {
   const { viewBox, tokens, title } = ctx;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBox.w} ${viewBox.h}" role="img" aria-labelledby="${id}-title ${id}-desc" style="background:${tokens.paper};">
   <title id="${id}-title">${escXml(title)}</title>
@@ -268,10 +264,15 @@ export function extractDataSeries(
   const clean = (prompt || '').trim();
 
   // Pattern A: "Label: [~$]?<num>[MBk%]? [units]?" e.g. "PlayStation 2: 155M units", "PS4: 117.2M", "Solar: 40%"
-  const colonRegex = /([A-Za-z0-9\s&,./()_-]{1,40}):\s*[~$]?\s*(\d+(?:\.\d+)?)\s*([MBk%]|million|billion|k)?\s*(?:units?|sales|dollars)?/gi;
+  const colonRegex =
+    /([A-Za-z0-9\s&,./()_-]{1,40}):\s*[~$]?\s*(\d+(?:\.\d+)?)\s*([MBk%]|million|billion|k)?\s*(?:units?|sales|dollars)?/gi;
   let m: RegExpExecArray | null;
   while ((m = colonRegex.exec(clean)) !== null) {
-    const rawLabel = m[1].trim().replace(/^[-*•\d.]+\s*/, '').replace(/[[\]()]/g, '').trim();
+    const rawLabel = m[1]
+      .trim()
+      .replace(/^[-*•\d.]+\s*/, '')
+      .replace(/[[\]()]/g, '')
+      .trim();
     const num = parseFloat(m[2]);
     const unitSuffix = m[3] ? m[3].trim() : '';
     if (
@@ -289,9 +290,13 @@ export function extractDataSeries(
   if (results.length >= 2) return results.slice(0, 12);
 
   // Pattern B: "Label - [~$]?<num>[MBk%]?" or "Label — [~$]?<num>"
-  const dashRegex = /([A-Za-z0-9\s&,/()_-]{1,40})\s*[-—–]\s*[~$]?\s*(\d+(?:\.\d+)?)\s*([MBk%]|million|billion|k)?/gi;
+  const dashRegex =
+    /([A-Za-z0-9\s&,/()_-]{1,40})\s*[-—–]\s*[~$]?\s*(\d+(?:\.\d+)?)\s*([MBk%]|million|billion|k)?/gi;
   while ((m = dashRegex.exec(clean)) !== null) {
-    const rawLabel = m[1].trim().replace(/^[-*•\d.]+\s*/, '').trim();
+    const rawLabel = m[1]
+      .trim()
+      .replace(/^[-*•\d.]+\s*/, '')
+      .trim();
     const num = parseFloat(m[2]);
     const unitSuffix = m[3] ? m[3].trim() : '';
     if (rawLabel && num > 0 && rawLabel.length < 40) {
@@ -304,9 +309,13 @@ export function extractDataSeries(
   if (results.length >= 2) return results.slice(0, 12);
 
   // Pattern C: "Label ([~$]?<num>[MBk%]?)" e.g. "PlayStation 2 (155M units)"
-  const parenRegex = /([A-Za-z0-9\s&,/()_-]{1,40})\s*\(\s*[~$]?\s*(\d+(?:\.\d+)?)\s*([MBk%]|million|billion|k)?(?:\s*units?)?\s*\)/gi;
+  const parenRegex =
+    /([A-Za-z0-9\s&,/()_-]{1,40})\s*\(\s*[~$]?\s*(\d+(?:\.\d+)?)\s*([MBk%]|million|billion|k)?(?:\s*units?)?\s*\)/gi;
   while ((m = parenRegex.exec(clean)) !== null) {
-    const rawLabel = m[1].trim().replace(/^[-*•\d.]+\s*/, '').trim();
+    const rawLabel = m[1]
+      .trim()
+      .replace(/^[-*•\d.]+\s*/, '')
+      .trim();
     const num = parseFloat(m[2]);
     const unitSuffix = m[3] ? m[3].trim() : '';
     if (rawLabel && num > 0 && rawLabel.length < 40) {
@@ -321,7 +330,10 @@ export function extractDataSeries(
   // Pattern D: Markdown table rows: `| Label | <num>[MBk%]? |`
   const tableRows = clean.split('\n');
   for (const row of tableRows) {
-    const cells = row.split('|').map((c) => c.trim()).filter(Boolean);
+    const cells = row
+      .split('|')
+      .map((c) => c.trim())
+      .filter(Boolean);
     if (cells.length >= 2) {
       const matchNum = cells[1].match(/[~$]?\s*(\d+(?:\.\d+)?)\s*([MBk%]|million|billion|k)?/i);
       if (
@@ -341,7 +353,10 @@ export function extractDataSeries(
   if (results.length >= 2) return results.slice(0, 12);
 
   // Pattern E: Comma or newline separated tokens with trailing numbers
-  const tokens = clean.split(/[,;\n|]/).map((s) => s.trim()).filter(Boolean);
+  const tokens = clean
+    .split(/[,;\n|]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   for (const token of tokens) {
     const match = token.match(/^(.*?)\s*(\d+(?:\.\d+)?)\s*([MBk%]|million|billion|k)?\s*%?$/i);
     if (match) {
@@ -360,7 +375,10 @@ export function extractDataSeries(
   const low = clean.toLowerCase();
   if (
     low.includes('playstation') &&
-    (low.includes('sale') || low.includes('console') || low.includes('lifetime') || low.includes('unit'))
+    (low.includes('sale') ||
+      low.includes('console') ||
+      low.includes('lifetime') ||
+      low.includes('unit'))
   ) {
     return [
       { label: 'PlayStation 2', value: 155, formattedValue: '155M' },
@@ -371,7 +389,10 @@ export function extractDataSeries(
       { label: 'PlayStation 5', value: 65.4, formattedValue: '65.4M' },
     ];
   }
-  if (low.includes('nintendo') && (low.includes('sale') || low.includes('console') || low.includes('unit'))) {
+  if (
+    low.includes('nintendo') &&
+    (low.includes('sale') || low.includes('console') || low.includes('unit'))
+  ) {
     return [
       { label: 'Nintendo DS', value: 154, formattedValue: '154M' },
       { label: 'Nintendo Switch', value: 143.4, formattedValue: '143.4M' },
@@ -381,7 +402,10 @@ export function extractDataSeries(
       { label: 'Nintendo 3DS', value: 75.9, formattedValue: '75.9M' },
     ];
   }
-  if (low.includes('xbox') && (low.includes('sale') || low.includes('console') || low.includes('unit'))) {
+  if (
+    low.includes('xbox') &&
+    (low.includes('sale') || low.includes('console') || low.includes('unit'))
+  ) {
     return [
       { label: 'Xbox 360', value: 84, formattedValue: '84M' },
       { label: 'Xbox One', value: 58, formattedValue: '58M' },
@@ -550,13 +574,19 @@ export function extractTopologyGraph(
       if (parenMatch) {
         rawNodes.push({ name: parenMatch[1].trim(), sub: parenMatch[2].trim() });
       } else {
-        const cleanName = part.replace(/^[-*•\d.]+\s*/, '').replace(/[[\]()]/g, '').trim();
+        const cleanName = part
+          .replace(/^[-*•\d.]+\s*/, '')
+          .replace(/[[\]()]/g, '')
+          .trim();
         if (cleanName) rawNodes.push({ name: cleanName });
       }
     }
   } else if (cleanPrompt.includes('\n')) {
     // 2. Line-by-line or bullet list
-    const lines = cleanPrompt.split('\n').map((l) => l.trim()).filter(Boolean);
+    const lines = cleanPrompt
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
     for (const line of lines) {
       if (/^(flowchart|graph|subgraph|end)/i.test(line)) continue;
       const stripped = line.replace(/^[-*•\d.]+\s*/, '').trim();
@@ -676,10 +706,7 @@ export function extractTopologyGraph(
 /**
  * Extracts ordered sequential flow or lifecycle steps from prompt text
  */
-export function extractFlowSequence(
-  prompt: string,
-  defaultSteps: string[]
-): string[] {
+export function extractFlowSequence(prompt: string, defaultSteps: string[]): string[] {
   const clean = (prompt || '').trim();
   if (/(?:->|-->|=>|==>|→)/.test(clean)) {
     const parts = clean
@@ -703,10 +730,7 @@ export function extractFlowSequence(
 /**
  * Extracts entities / table names from prompt text for ER / DB schemas
  */
-export function extractEntityList(
-  prompt: string,
-  defaultEntities: string[]
-): string[] {
+export function extractEntityList(prompt: string, defaultEntities: string[]): string[] {
   const clean = (prompt || '').trim();
   if (clean.includes(',') || clean.includes(';') || clean.includes('\n')) {
     const items = clean
@@ -717,4 +741,3 @@ export function extractEntityList(
   }
   return defaultEntities;
 }
-

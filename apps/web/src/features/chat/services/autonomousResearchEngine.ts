@@ -98,7 +98,8 @@ export function extractUrlsFromText(text: string): string[] {
       const clean = raw.replace(/URL:\s*/i, '').trim();
       const parsed = new URL(clean);
       if (['http:', 'https:'].includes(parsed.protocol)) {
-        const normalized = parsed.origin + parsed.pathname.replace(/\/+$/, '') + (parsed.search || '');
+        const normalized =
+          parsed.origin + parsed.pathname.replace(/\/+$/, '') + (parsed.search || '');
         if (!seen.has(normalized)) {
           seen.add(normalized);
           urls.push(normalized);
@@ -181,7 +182,10 @@ No markdown code fences, prose, or notes.`;
     const arrayStr =
       trimmed.indexOf('[') !== -1 && trimmed.lastIndexOf(']') !== -1
         ? trimmed.substring(trimmed.indexOf('['), trimmed.lastIndexOf(']') + 1)
-        : trimmed.replace(/```json/gi, '').replace(/```/g, '').trim();
+        : trimmed
+            .replace(/```json/gi, '')
+            .replace(/```/g, '')
+            .trim();
 
     const parsed = JSON.parse(arrayStr);
     if (Array.isArray(parsed) && parsed.length >= 2) {
@@ -274,7 +278,9 @@ No markdown code fences or conversational text.`;
       return {
         discrepancies: Array.isArray(parsed.discrepancies) ? parsed.discrepancies.slice(0, 4) : [],
         followupQueries: Array.isArray(parsed.followupQueries)
-          ? parsed.followupQueries.filter((q: any) => typeof q === 'string' && q.trim().length > 0).slice(0, 3)
+          ? parsed.followupQueries
+              .filter((q: any) => typeof q === 'string' && q.trim().length > 0)
+              .slice(0, 3)
           : [],
       };
     } else if (trimmed.includes('[') && trimmed.lastIndexOf(']') !== -1) {
@@ -283,7 +289,9 @@ No markdown code fences or conversational text.`;
       if (Array.isArray(parsed) && parsed.length > 0) {
         return {
           discrepancies: [],
-          followupQueries: parsed.filter((q: any) => typeof q === 'string' && q.trim().length > 0).slice(0, 3),
+          followupQueries: parsed
+            .filter((q: any) => typeof q === 'string' && q.trim().length > 0)
+            .slice(0, 3),
         };
       }
     }
@@ -356,7 +364,9 @@ export async function executeAutonomousResearch(
     if (res.status === 'fulfilled' && res.value && res.value.trim()) {
       const val = res.value.trim();
       const theme = vectors[idx]?.theme || `Vector ${idx + 1}`;
-      gatheredChunks.push(`### [RESEARCH TRACK: ${theme.toUpperCase()}]\nQuery: "${vectors[idx]?.query}"\n\n${val}`);
+      gatheredChunks.push(
+        `### [RESEARCH TRACK: ${theme.toUpperCase()}]\nQuery: "${vectors[idx]?.query}"\n\n${val}`
+      );
 
       const urls = extractUrlsFromText(val);
       totalScannedUrls += urls.length;
@@ -369,12 +379,15 @@ export async function executeAutonomousResearch(
   });
 
   // ── Stage 3: Autonomous Cross-Source Reflection & Critique ──
-  onStep?.('Stage 3/4: Evaluating preliminary evidence for informational gaps and contradictions…', {
-    phase: 'reflecting',
-    step: 'Evaluating preliminary evidence for informational gaps and contradictions',
-    scannedCount: totalScannedUrls,
-    citationsCount: citations.length,
-  });
+  onStep?.(
+    'Stage 3/4: Evaluating preliminary evidence for informational gaps and contradictions…',
+    {
+      phase: 'reflecting',
+      step: 'Evaluating preliminary evidence for informational gaps and contradictions',
+      scannedCount: totalScannedUrls,
+      citationsCount: citations.length,
+    }
+  );
 
   const distilledSnippet = gatheredChunks
     .map((chunk) => {
@@ -399,11 +412,14 @@ export async function executeAutonomousResearch(
   let tier2Queries: string[] = [];
   if (followupQueries.length > 0) {
     tier2Queries = followupQueries.slice(0, 3);
-    onStep?.(`Stage 4/4: Tier 2: Drilling down into ${tier2Queries.length} surgical follow-up vectors…`, {
-      phase: 'drilldown',
-      step: `Tier 2: Drilling down into ${tier2Queries.length} surgical follow-up vectors`,
-      discrepanciesCount: discrepancies.length,
-    });
+    onStep?.(
+      `Stage 4/4: Tier 2: Drilling down into ${tier2Queries.length} surgical follow-up vectors…`,
+      {
+        phase: 'drilldown',
+        step: `Tier 2: Drilling down into ${tier2Queries.length} surgical follow-up vectors`,
+        discrepanciesCount: discrepancies.length,
+      }
+    );
 
     const tier2Results = await Promise.allSettled(
       tier2Queries.map((q) =>

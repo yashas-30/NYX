@@ -39,11 +39,7 @@ describe('ThinkingBlock Integration', () => {
 
   it('unmounts active state and displays duration when reasoning completes (isComplete=true)', () => {
     render(
-      <ThinkingBlock
-        content="Analyzed the architecture."
-        isComplete={true}
-        thinkingTimeMs={1500}
-      />
+      <ThinkingBlock content="Analyzed the architecture." isComplete={true} thinkingTimeMs={1500} />
     );
 
     // WanderingEyes should not be in ThinkingBlock
@@ -125,7 +121,8 @@ describe('Full Multi-Phase Vision and Reasoning Lifecycle', () => {
       id: 'asst-1',
       role: 'assistant',
       content: '',
-      reasoning: 'I can see distinctive rock formations typical of Bryce Canyon. Looking closely at the strata...',
+      reasoning:
+        'I can see distinctive rock formations typical of Bryce Canyon. Looking closely at the strata...',
       status: 'loading',
     };
 
@@ -149,8 +146,10 @@ describe('Full Multi-Phase Vision and Reasoning Lifecycle', () => {
     const assistantPhase3: ChatMessage = {
       id: 'asst-1',
       role: 'assistant',
-      content: 'Based on the unique hoodoo formations and geological layers, this photo was taken at Bryce Canyon National Park.',
-      reasoning: 'I can see distinctive rock formations typical of Bryce Canyon. Looking closely at the strata...',
+      content:
+        'Based on the unique hoodoo formations and geological layers, this photo was taken at Bryce Canyon National Park.',
+      reasoning:
+        'I can see distinctive rock formations typical of Bryce Canyon. Looking closely at the strata...',
       status: 'loading',
     };
 
@@ -175,8 +174,10 @@ describe('Full Multi-Phase Vision and Reasoning Lifecycle', () => {
     const assistantPhase4: ChatMessage = {
       id: 'asst-1',
       role: 'assistant',
-      content: 'Based on the unique hoodoo formations and geological layers, this photo was taken at Bryce Canyon National Park.',
-      reasoning: 'I can see distinctive rock formations typical of Bryce Canyon. Looking closely at the strata...',
+      content:
+        'Based on the unique hoodoo formations and geological layers, this photo was taken at Bryce Canyon National Park.',
+      reasoning:
+        'I can see distinctive rock formations typical of Bryce Canyon. Looking closely at the strata...',
       status: 'success',
       thinkingTimeMs: 2200,
     };
@@ -383,4 +384,3 @@ describe('Full Multi-Phase Vision and Reasoning Lifecycle', () => {
     );
   });
 });
-

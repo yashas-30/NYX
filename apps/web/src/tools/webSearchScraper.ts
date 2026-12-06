@@ -72,7 +72,10 @@ export function cleanSearchQuery(rawQuery: any): string {
   }
 
   // Collapse consecutive tabs/newlines to single spaces while keeping complete wording intact
-  q = q.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  q = q
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 
   return q;
 }
@@ -134,7 +137,10 @@ function getTurndown(): TurndownService {
  * Converts raw HTML into clean semantic Markdown using Mozilla Readability
  * and Turndown. Strips headers, footers, sidebars, ads, and scripts.
  */
-export function distillHtmlToMarkdown(html: string, url: string): { title: string; markdown: string; byline?: string } {
+export function distillHtmlToMarkdown(
+  html: string,
+  url: string
+): { title: string; markdown: string; byline?: string } {
   if (typeof DOMParser === 'undefined') {
     // Basic node/regex fallback for headless tests without DOMParser
     const cleanText = html
@@ -240,9 +246,13 @@ export async function scrapeWebPage(
 
     if (!response.ok) {
       if (response.status === 403 || response.status === 429) {
-        throw new Error(`Anti-bot block or rate limit encountered (HTTP ${response.status}) at ${cleanUrl}`);
+        throw new Error(
+          `Anti-bot block or rate limit encountered (HTTP ${response.status}) at ${cleanUrl}`
+        );
       }
-      throw new Error(`Failed to fetch ${cleanUrl}: HTTP ${response.status} ${response.statusText}`);
+      throw new Error(
+        `Failed to fetch ${cleanUrl}: HTTP ${response.status} ${response.statusText}`
+      );
     }
 
     const html = await response.text();
@@ -307,7 +317,8 @@ export const WEB_SEARCH_TOOL_DEF = {
       domains: {
         type: 'array' as const,
         items: { type: 'string' as const },
-        description: 'Optional list of specific trusted domains to prioritize (e.g. ["wikipedia.org", "github.com"]).',
+        description:
+          'Optional list of specific trusted domains to prioritize (e.g. ["wikipedia.org", "github.com"]).',
       },
       num_results: {
         type: 'integer' as const,
@@ -317,7 +328,8 @@ export const WEB_SEARCH_TOOL_DEF = {
       search_depth: {
         type: 'string' as const,
         enum: ['basic', 'advanced'],
-        description: 'basic returns fast authoritative snippets; advanced scrapes full webpage content into clean Markdown.',
+        description:
+          'basic returns fast authoritative snippets; advanced scrapes full webpage content into clean Markdown.',
         default: 'advanced',
       },
     },
@@ -365,10 +377,13 @@ export async function executeWebSearch(
 
   const query = cleanSearchQuery(rawQ);
   if (!query) {
-    throw new Error("Invalid or empty search query after normalization.");
+    throw new Error('Invalid or empty search query after normalization.');
   }
 
-  const numResults = Math.min(Math.max(Number(rawParams.num_results ?? rawParams.numResults ?? 5), 1), 10);
+  const numResults = Math.min(
+    Math.max(Number(rawParams.num_results ?? rawParams.numResults ?? 5), 1),
+    10
+  );
   const category = rawParams.category || (rawParams.news ? 'news' : undefined);
   const includeDomains = rawParams.domains || rawParams.include_domains;
   const timeframe = rawParams.timeframe || rawParams.freshness;
@@ -411,7 +426,11 @@ export async function executeWebSearch(
     if (tauriErr?.name === 'AbortError' || config.signal?.aborted) {
       throw tauriErr;
     }
-    DebugLogger.tool('executeWebSearch', 'error', { query, error: String(tauriErr), fallback: true });
+    DebugLogger.tool('executeWebSearch', 'error', {
+      query,
+      error: String(tauriErr),
+      fallback: true,
+    });
 
     // Fallback: Attempt DuckDuckGo instant answers
     try {
@@ -436,11 +455,18 @@ export async function executeWebSearch(
   }
 
   // If advanced depth requested, optionally enhance with top URL deep scrape
-  if (searchDepth === 'advanced' && typeof rawResult === 'string' && !rawResult.includes('Full Webpage Content (Markdown):')) {
+  if (
+    searchDepth === 'advanced' &&
+    typeof rawResult === 'string' &&
+    !rawResult.includes('Full Webpage Content (Markdown):')
+  ) {
     const urlMatch = rawResult.match(/(?:URL:\s*|\[[^\]]+\]\()(https?:\/\/[^\s)\n\r]+)/i);
     if (urlMatch && urlMatch[1] && !urlMatch[1].includes('duckduckgo.com')) {
       try {
-        const topScrape = await scrapeWebPage(urlMatch[1], { maxChars: 20000, signal: config.signal });
+        const topScrape = await scrapeWebPage(urlMatch[1], {
+          maxChars: 20000,
+          signal: config.signal,
+        });
         if (topScrape && topScrape.markdown.length > 100) {
           rawResult += `\n\n### Deep Scraped Content: [${topScrape.title}](${urlMatch[1]})\n\n${topScrape.markdown}`;
         }

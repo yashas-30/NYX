@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { BrainIcon as Brain, XIcon as X, PlusIcon as Plus, CheckIcon as Check, EyeIcon as Eye, EyeOffIcon as EyeOff } from '@animateicons/react/lucide';
+import {
+  BrainIcon as Brain,
+  XIcon as X,
+  PlusIcon as Plus,
+  CheckIcon as Check,
+  EyeIcon as Eye,
+  EyeOffIcon as EyeOff,
+} from '@animateicons/react/lucide';
 import { RefreshCw } from 'lucide-react';
 import { toast } from '@src/shared/components/ui/sonner';
 import { invoke } from '@tauri-apps/api/core';
@@ -61,7 +68,7 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
   const deleteMemory = async (id: string) => {
     try {
       await invoke('db_delete_memory', { id });
-      setMemories(prev => prev.filter(m => m.id !== id));
+      setMemories((prev) => prev.filter((m) => m.id !== id));
       toast.success('Memory removed');
     } catch {
       toast.error('Failed to remove memory');
@@ -73,14 +80,14 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
     try {
       const id = crypto.randomUUID();
       const newMem = { id, fact: newFact.trim(), category: 'manual', createdAt: Date.now() };
-      
+
       await invoke('db_add_memory', {
         id,
         fact: newFact.trim(),
         category: 'manual',
       });
-      
-      setMemories(prev => [newMem, ...prev]);
+
+      setMemories((prev) => [newMem, ...prev]);
       setNewFact('');
       setIsAdding(false);
       toast.success('Memory saved');
@@ -168,7 +175,7 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
               </div>
             ) : (
               <AnimatePresence initial={false}>
-                {memories.map(mem => (
+                {memories.map((mem) => (
                   <motion.div
                     key={mem.id}
                     initial={{ opacity: 0, height: 0 }}
@@ -206,15 +213,24 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ isOpen, onClose }) => 
                 <input
                   autoFocus
                   value={newFact}
-                  onChange={e => setNewFact(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') addMemory(); if (e.key === 'Escape') setIsAdding(false); }}
+                  onChange={(e) => setNewFact(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') addMemory();
+                    if (e.key === 'Escape') setIsAdding(false);
+                  }}
                   placeholder="e.g. User prefers TypeScript"
                   className="flex-1 bg-muted/50 border border-border/60 rounded px-2.5 py-1.5 text-xs text-foreground placeholder-muted-foreground/50 outline-none focus:border-violet-500/50"
                 />
-                <button onClick={addMemory} className="p-1.5 bg-violet-600/20 border border-violet-500/30 rounded text-violet-400 hover:bg-violet-600/30 transition-colors">
+                <button
+                  onClick={addMemory}
+                  className="p-1.5 bg-violet-600/20 border border-violet-500/30 rounded text-violet-400 hover:bg-violet-600/30 transition-colors"
+                >
                   <Check className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => setIsAdding(false)} className="p-1.5 text-muted-foreground hover:text-foreground/60 rounded transition-colors">
+                <button
+                  onClick={() => setIsAdding(false)}
+                  className="p-1.5 text-muted-foreground hover:text-foreground/60 rounded transition-colors"
+                >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>

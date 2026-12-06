@@ -30,8 +30,7 @@ export function useHfDownloads() {
 
     const setup = async () => {
       const isTauri =
-        typeof window !== 'undefined' &&
-        ('__TAURI__' in window || '__TAURI_INTERNALS__' in window);
+        typeof window !== 'undefined' && ('__TAURI__' in window || '__TAURI_INTERNALS__' in window);
       if (!isTauri) return;
 
       // ── Reconcile restored downloads from the backend ─────────────────────
@@ -62,9 +61,7 @@ export function useHfDownloads() {
         for (const key of Object.keys(storeSnashot)) {
           if (storeSnashot[key].status !== 'paused') continue;
           const filename = key.split('/').pop() || key;
-          const backendHasIt = restored.some(
-            (r) => r.model_id === key || r.filename === filename
-          );
+          const backendHasIt = restored.some((r) => r.model_id === key || r.filename === filename);
           if (!backendHasIt) {
             removeDownload(key);
           }
@@ -99,7 +96,10 @@ export function useHfDownloads() {
           error: undefined,
         });
         queryClient.invalidateQueries({ queryKey: ['localModels'] });
-        useModelStore.getState().loadLocalLibraryModels().catch(() => {});
+        useModelStore
+          .getState()
+          .loadLocalLibraryModels()
+          .catch(() => {});
         // Remove after 2 s so the user sees the "Done" state briefly
         setTimeout(() => removeDownload(e.payload.model_id), 2000);
       });

@@ -25,12 +25,7 @@ export const useProviderStatus = (
     // Skip polling when tab is hidden (performance optimization)
     if (!isVisibleRef.current) return;
 
-    const providers: string[] = [
-      'gemini',
-      'openrouter',
-      'nvidia-nim',
-      'nvidia',
-    ];
+    const providers: string[] = ['gemini', 'openrouter', 'nvidia-nim', 'nvidia'];
     const newStatuses: Record<string, Status> = {};
 
     await Promise.all(
@@ -39,7 +34,11 @@ export const useProviderStatus = (
         const key =
           apiKeys[p] ||
           nyxKeys[p] ||
-          (p === 'nvidia-nim' ? apiKeys['nvidia'] || nyxKeys['nvidia'] : p === 'nvidia' ? apiKeys['nvidia-nim'] || nyxKeys['nvidia-nim'] : '') ||
+          (p === 'nvidia-nim'
+            ? apiKeys['nvidia'] || nyxKeys['nvidia']
+            : p === 'nvidia'
+              ? apiKeys['nvidia-nim'] || nyxKeys['nvidia-nim']
+              : '') ||
           (p === 'gemini' ? apiKeys['google'] || nyxKeys['google'] : '') ||
           '';
         const res = await AIService.checkStatus(p, key);

@@ -77,14 +77,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         className={`h-11 flex items-center justify-between gap-4 px-4 sm:px-6 ${!sidebarOpen ? 'pl-14' : ''} border-b border-border shrink-0 select-none bg-background transition-all duration-200`}
       >
         <div className="flex items-center gap-4 min-w-0 flex-1 overflow-x-auto no-scrollbar">
-          <h2 className="text-sm font-medium tracking-tight text-foreground shrink-0">
-            Settings
-          </h2>
+          <h2 className="text-sm font-medium tracking-tight text-foreground shrink-0">Settings</h2>
 
-          <nav
-            aria-label="Settings sections"
-            className="flex items-center gap-1 shrink-0"
-          >
+          <nav aria-label="Settings sections" className="flex items-center gap-1 shrink-0">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
@@ -109,7 +104,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="w-full max-w-2xl mx-auto space-y-6 pb-12">
           {!hasAnyApiKey && activeTab === 'vault' && (
             <p className="text-xs text-muted-foreground px-1">
-              Local fallback active (Qwen 2.5 1.5B). Add a provider key below to enable cloud models.
+              Local fallback active (Qwen 2.5 1.5B). Add a provider key below to enable cloud
+              models.
             </p>
           )}
           {activeTab === 'vault' ? (
@@ -133,4 +129,3 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </div>
   );
 };
-

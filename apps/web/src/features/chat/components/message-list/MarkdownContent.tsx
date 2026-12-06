@@ -129,7 +129,9 @@ export const MarkdownContent: React.FC<{
           a.type === 'presentation' ||
           a.language === 'slidev' ||
           a.language === 'presentation' ||
-          (typeof a.content === 'string' && a.content.includes('layout:') && a.content.includes('---'))
+          (typeof a.content === 'string' &&
+            a.content.includes('layout:') &&
+            a.content.includes('---'))
       );
       const strippedText = rawCombined.replace(FENCE_REGEX, (match, rawLang, rawCode) => {
         const lang = (rawLang || 'html').toLowerCase().trim();
@@ -218,8 +220,7 @@ export const MarkdownContent: React.FC<{
       let cleanTextOutput = strippedText;
 
       // Check if a diagram artifact already exists (explicit or from code fence)
-      const hasDiagramAlready =
-        hasExplicitDiagram || artifacts.some((a) => a.type === 'diagram');
+      const hasDiagramAlready = hasExplicitDiagram || artifacts.some((a) => a.type === 'diagram');
 
       if (hasDiagramAlready) {
         // Strip any bare SVGs from conversational text to prevent duplicate unstyled rendering
@@ -367,7 +368,10 @@ export const MarkdownContent: React.FC<{
     const contentToRender = useMemo(() => {
       const wantsVideo = isVideoPrompt(userPrompt);
       const effectiveVideos = wantsVideo ? videos : undefined;
-      if (!isStreaming && ((images && images.length > 0) || (effectiveVideos && effectiveVideos.length > 0))) {
+      if (
+        !isStreaming &&
+        ((images && images.length > 0) || (effectiveVideos && effectiveVideos.length > 0))
+      ) {
         return distributeMediaIntoMarkdown(textContent, images, effectiveVideos, audios);
       }
       return deduplicateMarkdownMedia(textContent);

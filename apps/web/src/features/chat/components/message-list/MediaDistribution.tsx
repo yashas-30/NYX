@@ -331,15 +331,18 @@ export function distributeMediaIntoMarkdown(
       // 1. Entity-heading name matching for individual entities (e.g. "each person" queries)
       for (let imgIdx = 0; imgIdx < remainingImages.length; imgIdx++) {
         const img = remainingImages[imgIdx];
-        if (!img.name || img.name.length < 3 || img.name === 'Visual Reference' || img.name === 'Verified Image') continue;
+        if (
+          !img.name ||
+          img.name.length < 3 ||
+          img.name === 'Visual Reference' ||
+          img.name === 'Verified Image'
+        )
+          continue;
         const normImgName = img.name.toLowerCase();
         for (const hIdx of headingIndices) {
           const headingText = parts[hIdx].toLowerCase();
           if (!assignedMedia.has(hIdx) && headingText.includes(normImgName)) {
-            assignedMedia.set(
-              hIdx,
-              `\n\n![${img.name}](${img.url})\n\n`
-            );
+            assignedMedia.set(hIdx, `\n\n![${img.name}](${img.url})\n\n`);
             usedImgIndices.add(imgIdx);
             break;
           }
@@ -350,16 +353,16 @@ export function distributeMediaIntoMarkdown(
       let nextHeadingIdx = 1;
       for (let imgIdx = 0; imgIdx < remainingImages.length; imgIdx++) {
         if (usedImgIndices.has(imgIdx)) continue;
-        while (nextHeadingIdx < headingIndices.length && assignedMedia.has(headingIndices[nextHeadingIdx])) {
+        while (
+          nextHeadingIdx < headingIndices.length &&
+          assignedMedia.has(headingIndices[nextHeadingIdx])
+        ) {
           nextHeadingIdx++;
         }
         if (nextHeadingIdx < headingIndices.length) {
           const targetHIdx = headingIndices[nextHeadingIdx];
           const img = remainingImages[imgIdx];
-          assignedMedia.set(
-            targetHIdx,
-            `\n\n![${img.name || 'Visual Reference'}](${img.url})\n\n`
-          );
+          assignedMedia.set(targetHIdx, `\n\n![${img.name || 'Visual Reference'}](${img.url})\n\n`);
           usedImgIndices.add(imgIdx);
           nextHeadingIdx++;
         }
@@ -416,13 +419,15 @@ export function distributeMediaIntoMarkdown(
 
           while (imgCursor < remainingImages.length) {
             const img = remainingImages[imgCursor++];
-            newParas[newParas.length - 1] += `\n\n![${img.name || 'Visual Reference'}](${img.url})\n\n`;
+            newParas[newParas.length - 1] +=
+              `\n\n![${img.name || 'Visual Reference'}](${img.url})\n\n`;
           }
 
           if (remainingVideos.length > 0) {
             const vid = remainingVideos[0];
             const insertPIdx = Math.min(1, newParas.length - 1);
-            newParas[insertPIdx] += `\n\n[YouTube Video: ${vid.title || 'Video Demonstration'}](${vid.url})\n\n`;
+            newParas[insertPIdx] +=
+              `\n\n[YouTube Video: ${vid.title || 'Video Demonstration'}](${vid.url})\n\n`;
           }
 
           result.push(newParas.join('\n\n'));
@@ -453,7 +458,8 @@ export function distributeMediaIntoMarkdown(
     if (remainingVideos.length > 0) {
       const vid = remainingVideos[0];
       const targetPIdx = Math.min(1, newParas.length - 1);
-      newParas[targetPIdx] += `\n\n[YouTube Video: ${vid.title || 'Video Demonstration'}](${vid.url})\n\n`;
+      newParas[targetPIdx] +=
+        `\n\n[YouTube Video: ${vid.title || 'Video Demonstration'}](${vid.url})\n\n`;
     }
 
     finalRaw = newParas.join('\n\n');

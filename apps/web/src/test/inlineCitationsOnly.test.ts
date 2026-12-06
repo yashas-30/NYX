@@ -35,7 +35,8 @@ The nanosheet architecture minimizes sub-threshold leakage [2].
   });
 
   it('preserves ## Sources if written inside an open code block', () => {
-    const rawCodeBlock = 'Here is sample documentation:\n```markdown\n## Sources\n[1] https://foo.com';
+    const rawCodeBlock =
+      'Here is sample documentation:\n```markdown\n## Sources\n[1] https://foo.com';
     const inCodeBlock = (rawCodeBlock.match(/```/g) || []).length % 2 === 1;
     expect(inCodeBlock).toBe(true);
   });

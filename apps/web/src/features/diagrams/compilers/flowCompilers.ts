@@ -32,9 +32,16 @@ export function compileSequenceDiagram(prompt: string, ctx: CompilerContext): st
   out += '\n' + renderSvgDefs(ctx);
   out += '\n' + renderSvgHeader(ctx, 'SEQUENCE DIAGRAM · PROTOCOL TRACE');
 
-  const rawActors = extractEntityList(prompt, ['Client UI', 'API Gateway', 'Auth Server', 'Resource DB']);
+  const rawActors = extractEntityList(prompt, [
+    'Client UI',
+    'API Gateway',
+    'Auth Server',
+    'Resource DB',
+  ]);
   const defaultTags = ['USER', 'SVC', 'IDP', 'STORE', 'SERVICE'];
-  const actors = (rawActors.length >= 2 ? rawActors : ['Client UI', 'API Gateway', 'Auth Server', 'Resource DB'])
+  const actors = (
+    rawActors.length >= 2 ? rawActors : ['Client UI', 'API Gateway', 'Auth Server', 'Resource DB']
+  )
     .slice(0, 4)
     .map((name, i) => ({
       name,
@@ -57,7 +64,16 @@ export function compileSequenceDiagram(prompt: string, ctx: CompilerContext): st
     // Dashed Lifeline
     out += `\n  <line x1="${cx}" y1="${actorY + actorH}" x2="${cx}" y2="${bottomY}" stroke="${tokens.muted}" stroke-width="1" stroke-dasharray="4 4" />`;
     // Actor header box
-    out += '\n' + renderNodeBox(ax, actorY, actorW, actorH, { tag: act.tag, name: act.name, isFocal: act.focal }, ctx);
+    out +=
+      '\n' +
+      renderNodeBox(
+        ax,
+        actorY,
+        actorW,
+        actorH,
+        { tag: act.tag, name: act.name, isFocal: act.focal },
+        ctx
+      );
   });
 
   // Combined Fragment Frame (`alt` token branch per type-sequence.md)
@@ -99,10 +115,15 @@ export function compileSequenceDiagram(prompt: string, ctx: CompilerContext): st
   <rect x="${x1 - 4}" y="160" width="8" height="170" rx="2" fill="${tokens.paper2}" stroke="${tokens.ruleSolid}" stroke-width="0.8" />
   <rect x="${x2 - 4}" y="210" width="8" height="30" rx="2" fill="${tokens.paper2}" stroke="${tokens.ruleSolid}" stroke-width="0.8" />`;
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Synchronous Request', color: tokens.link, shape: 'line' },
-    { label: 'Return Message (Dashed)', color: tokens.accent, shape: 'line', dashed: true },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Synchronous Request', color: tokens.link, shape: 'line' },
+        { label: 'Return Message (Dashed)', color: tokens.accent, shape: 'line', dashed: true },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -124,7 +145,9 @@ export function compileFlowchartState(
     `${isState ? 'State machine' : 'Flowchart'} decision graph for ${title}.`
   );
   out += '\n' + renderSvgDefs(ctx);
-  out += '\n' + renderSvgHeader(ctx, isState ? 'STATE MACHINE · LIFECYCLE' : 'FLOWCHART · DECISION GRAPH');
+  out +=
+    '\n' +
+    renderSvgHeader(ctx, isState ? 'STATE MACHINE · LIFECYCLE' : 'FLOWCHART · DECISION GRAPH');
 
   const startY = 100;
   const cx = g4(viewBox.w / 2);
@@ -145,7 +168,16 @@ export function compileFlowchartState(
       }));
 
     states.forEach((st) => {
-      out += '\n' + renderNodeBox(cx - 70, st.y, 140, 44, { tag: 'STATE', name: st.name, isFocal: st.isFocal, rx: 8 }, ctx);
+      out +=
+        '\n' +
+        renderNodeBox(
+          cx - 70,
+          st.y,
+          140,
+          44,
+          { tag: 'STATE', name: st.name, isFocal: st.isFocal, rx: 8 },
+          ctx
+        );
     });
 
     // Final Bullseye (outer r=10, inner r=6)
@@ -157,22 +189,55 @@ export function compileFlowchartState(
     // Transitions
     out += '\n' + renderElbowConnector(cx, startY + 28, cx, states[0].y, { label: 'INIT' }, ctx);
     for (let i = 0; i < states.length - 1; i++) {
-      out += '\n' + renderElbowConnector(cx, states[i].y + 44, cx, states[i + 1].y, { label: i === 0 ? 'START' : 'NEXT', focal: states[i + 1].isFocal }, ctx);
+      out +=
+        '\n' +
+        renderElbowConnector(
+          cx,
+          states[i].y + 44,
+          cx,
+          states[i + 1].y,
+          { label: i === 0 ? 'START' : 'NEXT', focal: states[i + 1].isFocal },
+          ctx
+        );
     }
-    out += '\n' + renderElbowConnector(cx, states[states.length - 1].y + 44, cx, endY - 10, { label: 'COMPLETE' }, ctx);
+    out +=
+      '\n' +
+      renderElbowConnector(
+        cx,
+        states[states.length - 1].y + 44,
+        cx,
+        endY - 10,
+        { label: 'COMPLETE' },
+        ctx
+      );
 
-    out += '\n' + renderLegendStrip([
-      { label: 'Active State', color: tokens.accent },
-      { label: 'State Transition', color: tokens.muted, shape: 'line' },
-    ], ctx);
+    out +=
+      '\n' +
+      renderLegendStrip(
+        [
+          { label: 'Active State', color: tokens.accent },
+          { label: 'State Transition', color: tokens.muted, shape: 'line' },
+        ],
+        ctx
+      );
     out += '\n</svg>';
     return out;
   }
 
   // Decision Flowchart
-  const rawSteps = extractFlowSequence(prompt, ['Verify Request Data', 'Valid Session?', 'Authorize Access', 'Prompt Login']);
+  const rawSteps = extractFlowSequence(prompt, [
+    'Verify Request Data',
+    'Valid Session?',
+    'Authorize Access',
+    'Prompt Login',
+  ]);
   const step1 = rawSteps[0] || 'Verify Request Data';
-  const decisionText = rawSteps.length > 1 ? (rawSteps[1].endsWith('?') ? rawSteps[1] : `${rawSteps[1]}?`) : 'Valid Session?';
+  const decisionText =
+    rawSteps.length > 1
+      ? rawSteps[1].endsWith('?')
+        ? rawSteps[1]
+        : `${rawSteps[1]}?`
+      : 'Valid Session?';
   const yesStep = rawSteps[2] || 'Authorize Access';
   const noStep = rawSteps[3] || 'Reject / Retry';
 
@@ -181,11 +246,14 @@ export function compileFlowchartState(
   <rect x="${cx - 60}" y="${startY}" width="120" height="36" rx="18" fill="${tokens.paper2}" stroke="${tokens.ruleSolid}" stroke-width="1" />
   <text x="${cx}" y="${startY + 22}" fill="${tokens.ink}" font-family="'Geist', sans-serif" font-size="11" font-weight="600" text-anchor="middle">START</text>`;
 
-  out += '\n' + renderNodeBox(cx - 80, startY + 70, 160, 48, { tag: 'ACTION', name: step1.slice(0, 30) }, ctx);
+  out +=
+    '\n' +
+    renderNodeBox(cx - 80, startY + 70, 160, 48, { tag: 'ACTION', name: step1.slice(0, 30) }, ctx);
 
   // Decision Diamond (Path)
   const dY = startY + 160;
-  const dW = 140, dH = 64;
+  const dW = 140,
+    dH = 64;
   out += `\n  <!-- Decision Diamond -->
   <path d="M ${cx} ${dY} L ${cx + dW / 2} ${dY + dH / 2} L ${cx} ${dY + dH} L ${cx - dW / 2} ${dY + dH / 2} Z" fill="${tokens.accentTint}" stroke="${tokens.accent}" stroke-width="1.2" />
   <text x="${cx}" y="${dY + dH / 2 + 4}" fill="${tokens.accent}" font-family="'Geist', sans-serif" font-size="11" font-weight="600" text-anchor="middle">${escXml(decisionText.slice(0, 24))}</text>`;
@@ -195,18 +263,43 @@ export function compileFlowchartState(
   out += '\n' + renderElbowConnector(cx, startY + 118, cx, dY, {}, ctx);
 
   // Yes branch (down to success terminal)
-  out += '\n' + renderNodeBox(cx - 80, dY + dH + 50, 160, 48, { tag: 'ACTION', name: yesStep.slice(0, 30), isFocal: true }, ctx);
-  out += '\n' + renderElbowConnector(cx, dY + dH, cx, dY + dH + 50, { label: 'YES', focal: true }, ctx);
+  out +=
+    '\n' +
+    renderNodeBox(
+      cx - 80,
+      dY + dH + 50,
+      160,
+      48,
+      { tag: 'ACTION', name: yesStep.slice(0, 30), isFocal: true },
+      ctx
+    );
+  out +=
+    '\n' + renderElbowConnector(cx, dY + dH, cx, dY + dH + 50, { label: 'YES', focal: true }, ctx);
 
   // No branch (side out)
   const errX = cx + 180;
-  out += '\n' + renderNodeBox(errX, dY + dH / 2 - 24, 140, 48, { tag: 'REJECT', name: noStep.slice(0, 30) }, ctx);
-  out += '\n' + renderElbowConnector(cx + dW / 2, dY + dH / 2, errX, dY + dH / 2, { label: 'NO' }, ctx);
+  out +=
+    '\n' +
+    renderNodeBox(
+      errX,
+      dY + dH / 2 - 24,
+      140,
+      48,
+      { tag: 'REJECT', name: noStep.slice(0, 30) },
+      ctx
+    );
+  out +=
+    '\n' + renderElbowConnector(cx + dW / 2, dY + dH / 2, errX, dY + dH / 2, { label: 'NO' }, ctx);
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Happy Path (Yes)', color: tokens.accent, shape: 'line' },
-    { label: 'Rejection Branch', color: tokens.muted, shape: 'line' },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Happy Path (Yes)', color: tokens.accent, shape: 'line' },
+        { label: 'Rejection Branch', color: tokens.muted, shape: 'line' },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -228,7 +321,12 @@ export function compileTimelineGantt(
     `${isGantt ? 'Gantt project schedule' : 'Chronological timeline'} for ${title}.`
   );
   out += '\n' + renderSvgDefs(ctx);
-  out += '\n' + renderSvgHeader(ctx, isGantt ? 'GANTT CHART · PROJECT SCHEDULE' : 'TIMELINE · MILESTONE CADENCE');
+  out +=
+    '\n' +
+    renderSvgHeader(
+      ctx,
+      isGantt ? 'GANTT CHART · PROJECT SCHEDULE' : 'TIMELINE · MILESTONE CADENCE'
+    );
 
   if (isGantt) {
     const tasks = [
@@ -262,10 +360,15 @@ export function compileTimelineGantt(
   <rect x="${bx}" y="${y + 10}" width="${bw}" height="24" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1" />`;
     });
 
-    out += '\n' + renderLegendStrip([
-      { label: 'Critical Path Phase', color: tokens.accent },
-      { label: 'Standard Milestone', color: tokens.muted },
-    ], ctx);
+    out +=
+      '\n' +
+      renderLegendStrip(
+        [
+          { label: 'Critical Path Phase', color: tokens.accent },
+          { label: 'Standard Milestone', color: tokens.muted },
+        ],
+        ctx
+      );
     out += '\n</svg>';
     return out;
   }
@@ -293,13 +396,27 @@ export function compileTimelineGantt(
   <line x1="${mx}" y1="${isAbove ? baselineY - 6 : baselineY + 6}" x2="${mx}" y2="${isAbove ? cardY + 56 : cardY}" stroke="${tokens.rule}" stroke-width="0.8" stroke-dasharray="2 2" />`;
 
     // Milestone Card
-    out += '\n' + renderNodeBox(mx - 70, cardY, 140, 56, { tag: m.date, name: m.name, sublabel: m.sub, isFocal: m.focal }, ctx);
+    out +=
+      '\n' +
+      renderNodeBox(
+        mx - 70,
+        cardY,
+        140,
+        56,
+        { tag: m.date, name: m.name, sublabel: m.sub, isFocal: m.focal },
+        ctx
+      );
   });
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Key Milestone', color: tokens.accent, shape: 'circle' },
-    { label: 'Baseline Cadence', color: tokens.muted, shape: 'line' },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Key Milestone', color: tokens.accent, shape: 'circle' },
+        { label: 'Baseline Cadence', color: tokens.muted, shape: 'line' },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -323,7 +440,13 @@ export function compileLoopFlywheel(prompt: string, ctx: CompilerContext): strin
   const cy = g4(viewBox.h / 2 + 10);
   const r = 180;
 
-  const steps = ['User Ingress', 'Product Adoption', 'Data Compounding', 'Network Growth', 'Monetization Reinvestment'];
+  const steps = [
+    'User Ingress',
+    'Product Adoption',
+    'Data Compounding',
+    'Network Growth',
+    'Monetization Reinvestment',
+  ];
   const n = steps.length;
 
   // Central State Accumulator Hub
@@ -346,13 +469,19 @@ export function compileLoopFlywheel(prompt: string, ctx: CompilerContext): strin
     const ey = g4(cy + (r - 70) * Math.sin(angle));
     out += `\n  <line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${tokens.muted}" stroke-width="1" stroke-dasharray="3 3" />`;
 
-    out += '\n' + renderNodeBox(nx, ny, 128, 52, { tag: `STEP 0${i + 1}`, name: step, isFocal }, ctx);
+    out +=
+      '\n' + renderNodeBox(nx, ny, 128, 52, { tag: `STEP 0${i + 1}`, name: step, isFocal }, ctx);
   });
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Cycle Catalyst', color: tokens.accent },
-    { label: 'Loop Transition', color: tokens.muted },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Cycle Catalyst', color: tokens.accent },
+        { label: 'Loop Transition', color: tokens.muted },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }

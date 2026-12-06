@@ -283,7 +283,10 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
               </div>
 
               {showNewFolderInput && (
-                <form onSubmit={handleCreateFolderSubmit} className="px-1.5 pb-1 flex items-center gap-1">
+                <form
+                  onSubmit={handleCreateFolderSubmit}
+                  className="px-1.5 pb-1 flex items-center gap-1"
+                >
                   <input
                     type="text"
                     autoFocus
@@ -353,13 +356,16 @@ export const AppDashboard: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                       />
                     ))}
 
-                  {filteredSessions.length === 0 && (folders?.length === 0 || searchQuery.trim().length > 0) && (
-                    <div className="text-left py-4 px-3">
-                      <p className="text-xs text-muted-foreground/70 font-medium">
-                        {searchQuery.trim() ? `No matches for "${searchQuery}"` : 'No conversations yet'}
-                      </p>
-                    </div>
-                  )}
+                  {filteredSessions.length === 0 &&
+                    (folders?.length === 0 || searchQuery.trim().length > 0) && (
+                      <div className="text-left py-4 px-3">
+                        <p className="text-xs text-muted-foreground/70 font-medium">
+                          {searchQuery.trim()
+                            ? `No matches for "${searchQuery}"`
+                            : 'No conversations yet'}
+                        </p>
+                      </div>
+                    )}
                 </AnimatePresence>
               </div>
             </div>

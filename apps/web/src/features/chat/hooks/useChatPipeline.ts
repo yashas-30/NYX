@@ -14,10 +14,7 @@ import {
   isReasoningModel,
 } from '@src/infrastructure/utils/provider';
 import { estimateContextTokens } from '@src/infrastructure/utils/compaction';
-import {
-  StreamFluffFilter,
-  extractThinkingAndContent,
-} from '../utils/streamFilter';
+import { StreamFluffFilter, extractThinkingAndContent } from '../utils/streamFilter';
 import {
   PromptCategory,
   isDiagramPrompt,
@@ -37,10 +34,7 @@ import { TOOL_REGISTRY, toolExecutor, parseSlidevMarkdown } from '@src/tools';
 import { applySearchReplace } from '../utils/searchReplace';
 import { cleanAndExtractSvg } from '@src/features/diagrams';
 import { isModelLoaded, findLocalModelDef } from '@src/shared/hooks/useLocalModels';
-import {
-  searchTopicVideos,
-  searchGroupOrIndividualImages,
-} from '@src/core/services/mediaEngine';
+import { searchTopicVideos, searchGroupOrIndividualImages } from '@src/core/services/mediaEngine';
 import { distillSearchQuery } from '@src/shared/querySynthesizer';
 import { DebugLogger } from '@src/core/utils/DebugLogger';
 import { enrichPipelineSystemInstruction, filterPipelineTools } from './pipelineDirectives';
@@ -310,9 +304,7 @@ export function processPipelineArtifactsAndTools(params: {
       .reverse()
       .flatMap((m) => m.artifacts || [])
       .find((a) => a.type === 'diagram');
-    const diagramArtifactId = prevDiagramArt
-      ? prevDiagramArt.id
-      : `artifact-diagram-${Date.now()}`;
+    const diagramArtifactId = prevDiagramArt ? prevDiagramArt.id : `artifact-diagram-${Date.now()}`;
 
     msgArtifacts.push({
       id: diagramArtifactId,
@@ -421,9 +413,7 @@ export function processPipelineArtifactsAndTools(params: {
     );
     const successCall = {
       id:
-        runningDiagIdx >= 0
-          ? completedToolCalls![runningDiagIdx].id
-          : `call_diagram_${Date.now()}`,
+        runningDiagIdx >= 0 ? completedToolCalls![runningDiagIdx].id : `call_diagram_${Date.now()}`,
       type: 'function' as const,
       function: {
         name: 'diagram_design',
@@ -684,12 +674,9 @@ export function useChatPipeline({
       let resolvedProviderEarly =
         explicitProviderEarly || detectProvider(modelToUse, explicitProviderEarly);
       let isLocalModel = resolvedProviderEarly === 'nyx-native';
-      let isCloud = [
-        'gemini',
-        'openrouter',
-        'nvidia-nim',
-        'nvidia',
-      ].includes(resolvedProviderEarly);
+      let isCloud = ['gemini', 'openrouter', 'nvidia-nim', 'nvidia'].includes(
+        resolvedProviderEarly
+      );
 
       // Intercept Missing API Keys for Cloud Models
       if (isCloud) {
@@ -1113,11 +1100,8 @@ export function useChatPipeline({
           isExplicitFileWrite ||
           isCoderMode;
 
-
-        const isDiagramReq =
-          promptCat === 'diagram' || isDiagramPrompt(prompt);
-        const isPresentationReq =
-          promptCat === 'presentation' || isPresentationPrompt(prompt);
+        const isDiagramReq = promptCat === 'diagram' || isDiagramPrompt(prompt);
+        const isPresentationReq = promptCat === 'presentation' || isPresentationPrompt(prompt);
         const isDiagramOrPresentation = isDiagramReq || isPresentationReq;
 
         const isExplicitImageSearch =
@@ -1155,13 +1139,15 @@ export function useChatPipeline({
             prompt.trim()
           );
         const isDeicticPrompt = isDeicticOrPronounQuery(prompt.trim());
-        const isDeicticImagePrompt = hasAttachedImages && (isDeicticPrompt || isExplicitImageReferent);
+        const isDeicticImagePrompt =
+          hasAttachedImages && (isDeicticPrompt || isExplicitImageReferent);
 
         const isGreetingOrTrivial =
           isDeicticPrompt ||
           /^(?:hi|hello|hey|greetings|howdy|yo|sup|thanks|thank you|good\s+(?:morning|afternoon|evening))\b/i.test(
             prompt.trim()
-          ) || prompt.trim().length <= 3;
+          ) ||
+          prompt.trim().length <= 3;
 
         // Grounding in real-time web research:
         // Diagrams and presentations require accurate real-time domain data, live architecture,
@@ -1182,12 +1168,13 @@ export function useChatPipeline({
         );
         const autoSearchDecision = shouldAutoTriggerWebSearch(prompt, isUserWebSearchOn);
         const needsDomainGrounding =
-          !supportsTools && (promptCat === 'websearch' || isWebSearchPrompt(prompt) || autoSearchDecision);
+          !supportsTools &&
+          (promptCat === 'websearch' || isWebSearchPrompt(prompt) || autoSearchDecision);
         const distilledQuery = distillSearchQuery(prompt);
         const cleanSearchQuery =
           isDeicticPrompt || isDeicticOrPronounQuery(distilledQuery)
             ? ''
-            : (distilledQuery || (isDeicticOrPronounQuery(prompt.trim()) ? '' : prompt.trim()));
+            : distilledQuery || (isDeicticOrPronounQuery(prompt.trim()) ? '' : prompt.trim());
         const liveWebSearchEnabled =
           isDeviceOnline &&
           !isGreetingOrTrivial &&
@@ -1384,7 +1371,8 @@ export function useChatPipeline({
               (err) => {
                 if (err?.message === 'Aborted') throw err;
                 return '';
-            });
+              }
+            );
 
             const hasValidResults =
               searchRes && typeof searchRes === 'string' && searchRes.trim().length > 0;
@@ -1425,7 +1413,8 @@ export function useChatPipeline({
             }
 
             if (activeStreamRef.current) {
-              const urlMatches = (webSearchResults || '').match(/URL:\s*(https?:\/\/[^\s\n]+)/gi) || [];
+              const urlMatches =
+                (webSearchResults || '').match(/URL:\s*(https?:\/\/[^\s\n]+)/gi) || [];
               const webCitations = urlMatches.map((m: string, idx: number) => {
                 const url = m.replace(/URL:\s*/i, '').trim();
                 let domain = '';
@@ -1458,15 +1447,17 @@ export function useChatPipeline({
               activeStreamRef.current = {
                 ...activeStreamRef.current,
                 images: mergedImgs.length > 0 ? mergedImgs : activeStreamRef.current.images,
-                videos: mergedVids.length > 0 ? mergedVids : (activeStreamRef.current as any).videos,
-                citations: webCitations.length > 0 ? webCitations : activeStreamRef.current.citations,
+                videos:
+                  mergedVids.length > 0 ? mergedVids : (activeStreamRef.current as any).videos,
+                citations:
+                  webCitations.length > 0 ? webCitations : activeStreamRef.current.citations,
                 toolCalls: activeStreamRef.current.toolCalls?.map((tc) =>
                   tc.id === searchCallId
                     ? {
                         ...tc,
                         status: 'completed' as const,
                         result: hasValidResults
-                          ? (webSearchResults || 'Web search complete')
+                          ? webSearchResults || 'Web search complete'
                           : 'No relevant search results found.',
                       }
                     : tc
@@ -1532,11 +1523,7 @@ export function useChatPipeline({
             } else if (isExplicitImageSearch) {
               const cardinality = detectMediaCardinality(prompt);
               const targetTopic = (cardinality.cleanTopic || cleanSearchQuery || '').trim();
-              if (
-                targetTopic &&
-                targetTopic.length >= 2 &&
-                !isDeicticOrPronounQuery(targetTopic)
-              ) {
+              if (targetTopic && targetTopic.length >= 2 && !isDeicticOrPronounQuery(targetTopic)) {
                 const mediaImgs = await searchGroupOrIndividualImages(
                   targetTopic,
                   cardinality.mode,
@@ -1603,23 +1590,27 @@ export function useChatPipeline({
         try {
           // 1. Search for durable user facts/preferences or prompt keywords
           const queryParam =
-            finalPrompt.length >= 3 && !isGreetingOrTrivial
-              ? finalPrompt.slice(0, 100)
-              : undefined;
-          const mems = await invoke<Array<{ fact: string; category: string }>>('db_search_memories', {
-            query: queryParam,
-            topK: 5,
-          });
+            finalPrompt.length >= 3 && !isGreetingOrTrivial ? finalPrompt.slice(0, 100) : undefined;
+          const mems = await invoke<Array<{ fact: string; category: string }>>(
+            'db_search_memories',
+            {
+              query: queryParam,
+              topK: 5,
+            }
+          );
 
           // 2. Also search for any active session document chunks if activeSessionId is present
           let docChunks: Array<{ fact: string; category: string }> = [];
           const currentSid = activeSessionIdRef.current;
           if (currentSid) {
             try {
-              docChunks = await invoke<Array<{ fact: string; category: string }>>('db_search_memories', {
-                query: `doc:${currentSid}`,
-                topK: 4,
-              });
+              docChunks = await invoke<Array<{ fact: string; category: string }>>(
+                'db_search_memories',
+                {
+                  query: `doc:${currentSid}`,
+                  topK: 4,
+                }
+              );
             } catch {
               // Non-critical doc fallback
             }
@@ -1713,7 +1704,12 @@ ${finalPrompt}`;
           assembledUserPrompt = `${assembledUserPrompt}\n\n[OFFLINE GROUNDING]: Device is currently offline (no internet connection). Rely exclusively on your internal trained knowledge. State in your response that there is no internet connection so you relied on your training data.`;
         }
 
-        if (isExplicitImageSearch && retrievedWebImages && retrievedWebImages.length > 0 && !isDiagramOrPresentation) {
+        if (
+          isExplicitImageSearch &&
+          retrievedWebImages &&
+          retrievedWebImages.length > 0 &&
+          !isDiagramOrPresentation
+        ) {
           const imageAssets = retrievedWebImages
             .slice(0, 6)
             .map((img) => `- ![${img.name || 'Verified Image'}](${img.url})`)
@@ -1821,10 +1817,7 @@ ${finalPrompt}`;
 
           // Thinking is only active if we are actively within unclosed <think> tags and have no response content yet
           const isThinkingActive = Boolean(
-            isReasoningActive &&
-              thinkStartIdx !== -1 &&
-              thinkEndIdx === -1 &&
-              !displayContent
+            isReasoningActive && thinkStartIdx !== -1 && thinkEndIdx === -1 && !displayContent
           );
           const updatedMsg = {
             ...activeStreamRef.current,
@@ -1931,10 +1924,12 @@ ${finalPrompt}`;
               // When the diagram tool is active, strip any non-SVG code blocks (e.g. python/matplotlib)
               // from the visible chat content so only the DiagramCard renders.
               if (isDiagramTarget && displayContent) {
-                displayContent = displayContent.replace(
-                  /```(?!(?:diagram-design|diagram_design|svg|mermaid)\b)[a-z0-9_-]*[\s\S]*?```/gi,
-                  ''
-                ).trim();
+                displayContent = displayContent
+                  .replace(
+                    /```(?!(?:diagram-design|diagram_design|svg|mermaid)\b)[a-z0-9_-]*[\s\S]*?```/gi,
+                    ''
+                  )
+                  .trim();
               }
 
               if (trailingUpdateTimer !== null) {
@@ -2085,9 +2080,16 @@ ${finalPrompt}`;
                 }
               }
             } else if (eventType === 'usage' || eventType === 'metadata') {
-              const promptTokens = (message.metadata as any)?.prompt_tokens ?? (message.metadata as any)?.promptTokenCount;
-              const compTokens = (message.metadata as any)?.completion_tokens ?? (message.metadata as any)?.candidatesTokenCount;
-              const totalTokens = (message.metadata as any)?.total_tokens ?? (message.metadata as any)?.totalTokenCount ?? ((promptTokens || 0) + (compTokens || 0));
+              const promptTokens =
+                (message.metadata as any)?.prompt_tokens ??
+                (message.metadata as any)?.promptTokenCount;
+              const compTokens =
+                (message.metadata as any)?.completion_tokens ??
+                (message.metadata as any)?.candidatesTokenCount;
+              const totalTokens =
+                (message.metadata as any)?.total_tokens ??
+                (message.metadata as any)?.totalTokenCount ??
+                (promptTokens || 0) + (compTokens || 0);
               if (totalTokens && totalTokens > 0) {
                 try {
                   const effectiveKey = getEffectiveApiKey(resolvedProviderEarly, apiKeys);
@@ -2202,12 +2204,13 @@ ${finalPrompt}`;
             },
           ];
 
-
           const explicitProvider =
             (useAppStore.getState().selectedModel?.id === modelToUse
               ? (useAppStore.getState().selectedModel?.provider as any)
               : undefined) ||
-            (nyxState.currentModel?.id === modelToUse ? nyxState.currentModel.provider : undefined) ||
+            (nyxState.currentModel?.id === modelToUse
+              ? nyxState.currentModel.provider
+              : undefined) ||
             currentProvider;
 
           const resolvedProvider = explicitProvider || detectProvider(modelToUse, explicitProvider);
@@ -2258,12 +2261,14 @@ ${finalPrompt}`;
             lowerModel.includes('diffusion');
 
           const maxAllowedOutput = modelCaps.maxOutputTokens || (isGemini ? 65536 : 16384);
-          const cloudHeadroom = effectiveContextWindow > 0
-            ? Math.max(512, Math.floor(effectiveContextWindow - finalTotalInputTokens - 256))
-            : maxAllowedOutput;
-          const targetCloudMax = configuredMaxTokens && configuredMaxTokens > 0
-            ? Math.min(configuredMaxTokens, maxAllowedOutput)
-            : maxAllowedOutput;
+          const cloudHeadroom =
+            effectiveContextWindow > 0
+              ? Math.max(512, Math.floor(effectiveContextWindow - finalTotalInputTokens - 256))
+              : maxAllowedOutput;
+          const targetCloudMax =
+            configuredMaxTokens && configuredMaxTokens > 0
+              ? Math.min(configuredMaxTokens, maxAllowedOutput)
+              : maxAllowedOutput;
 
           const finalMaxTokens = isLocalModel
             ? configuredMaxTokens && configuredMaxTokens > 0
@@ -2281,10 +2286,7 @@ ${finalPrompt}`;
           // every plain-chat turn and triggers rate limits on NVIDIA NIM / OpenRouter.
           const shouldPassTools =
             !isImageGen &&
-            (isCoderMode ||
-              isDiagramTarget ||
-              isPresentationTarget ||
-              liveWebSearchEnabled);
+            (isCoderMode || isDiagramTarget || isPresentationTarget || liveWebSearchEnabled);
 
           const enrichedSystemInstruction = enrichPipelineSystemInstruction({
             baseInstruction: finalSystemInstruction,
@@ -2357,21 +2359,27 @@ ${finalPrompt}`;
                   : undefined
                 : 'off',
               context_window: effectiveContextWindow > 0 ? effectiveContextWindow : undefined,
-              tools: shouldPassTools && (toolIteration === 1 || isCoderMode || isDiagramTarget || isPresentationTarget || liveWebSearchEnabled)
-                ? (() => {
-                    const filtered = filterPipelineTools(standardTools, {
-                      isCoderMode,
-                      isDiagramTarget,
-                      isPresentationTarget,
-                      isExplicitMediaSearch,
-                      isDeicticImagePrompt,
-                      webSearchResults,
-                      isDeviceOnline,
-                      webSearchEnabled: liveWebSearchEnabled,
-                    });
-                    return filtered.length > 0 ? filtered : undefined;
-                  })()
-                : undefined,
+              tools:
+                shouldPassTools &&
+                (toolIteration === 1 ||
+                  isCoderMode ||
+                  isDiagramTarget ||
+                  isPresentationTarget ||
+                  liveWebSearchEnabled)
+                  ? (() => {
+                      const filtered = filterPipelineTools(standardTools, {
+                        isCoderMode,
+                        isDiagramTarget,
+                        isPresentationTarget,
+                        isExplicitMediaSearch,
+                        isDeicticImagePrompt,
+                        webSearchResults,
+                        isDeviceOnline,
+                        webSearchEnabled: liveWebSearchEnabled,
+                      });
+                      return filtered.length > 0 ? filtered : undefined;
+                    })()
+                  : undefined,
               web_search_enabled: liveWebSearchEnabled && !webSearchResults,
             };
 
@@ -2398,9 +2406,11 @@ ${finalPrompt}`;
 
               if (isRateLimitOrOutage && resolvedProvider !== 'nyx-native') {
                 // Tier 2: Check for configured secondary cloud provider
-                const normResolved = resolvedProvider === 'nvidia' ? 'nvidia-nim' : resolvedProvider;
-                const candidateSecondaries = ['gemini', 'openrouter', 'nvidia-nim']
-                  .filter((p) => p !== normResolved && Boolean(getEffectiveApiKey(p as any, apiKeys)));
+                const normResolved =
+                  resolvedProvider === 'nvidia' ? 'nvidia-nim' : resolvedProvider;
+                const candidateSecondaries = ['gemini', 'openrouter', 'nvidia-nim'].filter(
+                  (p) => p !== normResolved && Boolean(getEffectiveApiKey(p as any, apiKeys))
+                );
 
                 let failoverHandled = false;
 
@@ -2439,15 +2449,16 @@ ${finalPrompt}`;
                     });
                     failoverHandled = true;
                   } catch (secErr) {
-                    console.warn(`[useChatPipeline] Secondary provider ${secondaryProvider} failed:`, secErr);
+                    console.warn(
+                      `[useChatPipeline] Secondary provider ${secondaryProvider} failed:`,
+                      secErr
+                    );
                   }
                 }
 
                 // Tier 3: Local on-device GGUF fallback
                 if (!failoverHandled) {
-                  toast.warning(
-                    `Activating on-device local fallback circuit (Qwen 2.5 1.5B)...`
-                  );
+                  toast.warning(`Activating on-device local fallback circuit (Qwen 2.5 1.5B)...`);
                   try {
                     const fallbackModel = 'qwen2.5-1.5b-instruct-q4_k_m.gguf';
                     await invoke('start_local_server', {
@@ -2482,7 +2493,8 @@ ${finalPrompt}`;
               }
             }
 
-            if (abortCtrlRef.current?.signal.aborted || activeStreamRef.current?.status === 'error') break;
+            if (abortCtrlRef.current?.signal.aborted || activeStreamRef.current?.status === 'error')
+              break;
 
             // Check if new tool calls were emitted in this iteration
             let allCalls: NonNullable<ChatMessage['toolCalls']> = activeStreamRef.current?.toolCalls
@@ -2515,15 +2527,10 @@ ${finalPrompt}`;
                     : inner.match(/\{[\s\S]*\}/)?.[0];
                   if (jsonCandidate) {
                     const parsed = JSON.parse(jsonCandidate);
-                    const rawName = (
-                      parsed.name ||
-                      parsed.function?.name ||
-                      ''
-                    )
+                    const rawName = (parsed.name || parsed.function?.name || '')
                       .toLowerCase()
                       .trim();
-                    const canonicalName =
-                      rawName === 'create_diagram' ? 'diagram_design' : rawName;
+                    const canonicalName = rawName === 'create_diagram' ? 'diagram_design' : rawName;
                     if (
                       canonicalName &&
                       new RegExp(`^(?:${knownToolNames})$`, 'i').test(canonicalName)
@@ -2585,7 +2592,9 @@ ${finalPrompt}`;
                       'i'
                     )
                   ) ||
-                  currentContent.match(new RegExp(`<(${knownToolNames})>([\\s\\S]*?)<\\/\\1>`, 'i'));
+                  currentContent.match(
+                    new RegExp(`<(${knownToolNames})>([\\s\\S]*?)<\\/\\1>`, 'i')
+                  );
                 if (xmlToolMatch) {
                   const rawName = xmlToolMatch[1].toLowerCase();
                   const toolName = rawName === 'create_diagram' ? 'diagram_design' : rawName;
@@ -2637,7 +2646,9 @@ ${finalPrompt}`;
               const isRedundantVisualCall =
                 hasCreatedVisualInTurn &&
                 newCalls.some((c: any) =>
-                  ['create_diagram', 'diagram_design', 'create_presentation'].includes(c.function.name)
+                  ['create_diagram', 'diagram_design', 'create_presentation'].includes(
+                    c.function.name
+                  )
                 );
               if (isRedundantVisualCall) {
                 break;
@@ -2761,16 +2772,15 @@ ${finalPrompt}`;
                     const contentObj = res.content || {};
                     const deckTitle = contentObj.title || 'Slidev Presentation';
                     const slidevCode =
-                      contentObj.slidev ||
-                      contentObj.slidevDeck ||
-                      contentObj.content ||
-                      '';
+                      contentObj.slidev || contentObj.slidevDeck || contentObj.content || '';
                     if (slidevCode && slidevCode.includes('---')) {
                       const parsed = parseSlidevMarkdown(slidevCode);
                       if (parsed.slides && parsed.slides.length >= 2) {
                         hasCreatedVisualInTurn = true;
                         currArts = [
-                          ...currArts.filter((a) => a.type !== 'presentation' && a.type !== 'slidev'),
+                          ...currArts.filter(
+                            (a) => a.type !== 'presentation' && a.type !== 'slidev'
+                          ),
                           {
                             id: `artifact-presentation-${Date.now()}`,
                             type: 'presentation',
@@ -2783,10 +2793,7 @@ ${finalPrompt}`;
                         ];
                       }
                     }
-                  } else if (
-                    canonicalTool === 'web_search' &&
-                    typeof res.content === 'string'
-                  ) {
+                  } else if (canonicalTool === 'web_search' && typeof res.content === 'string') {
                     const mediaMatch = res.content.match(
                       /<!--\s*NYX_MEDIA_DATA:\s*([\s\S]*?)\s*-->/i
                     );
@@ -2861,9 +2868,10 @@ ${finalPrompt}`;
                     id: c.id,
                     function: {
                       name: c.function?.name || c.name,
-                      arguments: typeof c.function?.arguments === 'string'
-                        ? c.function.arguments
-                        : JSON.stringify(c.arguments || c.function?.arguments || {}),
+                      arguments:
+                        typeof c.function?.arguments === 'string'
+                          ? c.function.arguments
+                          : JSON.stringify(c.arguments || c.function?.arguments || {}),
                     },
                   })),
                 ] as any,
@@ -2955,7 +2963,9 @@ ${finalPrompt}`;
           const reasoningEnabled = useAppStore.getState().reasoningEnabled ?? true;
           const isReasoningActive =
             reasoningEnabled &&
-            (isReasoningModel(modelToUse) || thinkStartIdx !== -1 || Boolean(currentReasoning.trim()));
+            (isReasoningModel(modelToUse) ||
+              thinkStartIdx !== -1 ||
+              Boolean(currentReasoning.trim()));
           let displayContent = currentContent;
           let extractedReasoning = '';
           if (thinkStartIdx !== -1) {
@@ -2998,10 +3008,12 @@ ${finalPrompt}`;
 
           // Strip non-diagram code blocks from final content when diagram was the deliverable
           if (isDiagramTarget && finalContent) {
-            finalContent = finalContent.replace(
-              /```(?!(?:diagram-design|diagram_design|svg|mermaid)\b)[a-z0-9_-]*[\s\S]*?```/gi,
-              ''
-            ).trim();
+            finalContent = finalContent
+              .replace(
+                /```(?!(?:diagram-design|diagram_design|svg|mermaid)\b)[a-z0-9_-]*[\s\S]*?```/gi,
+                ''
+              )
+              .trim();
           }
 
           let msgArtifacts = activeStreamRef.current.artifacts
@@ -3033,19 +3045,17 @@ ${finalPrompt}`;
               : `Here is the Slidev presentation deck for **${presentationArt.title}**:\n\n${formattedDeck}`;
           }
 
-          const {
-            artifacts: extractedArtifacts,
-            toolCalls: updatedCompletedToolCalls,
-          } = processPipelineArtifactsAndTools({
-            content: finalContent,
-            prompt,
-            isPresentationTarget,
-            webSearchResults,
-            contextInjection: options?.contextInjection,
-            existingArtifacts: msgArtifacts,
-            toolCalls: activeStreamRef.current.toolCalls,
-            history: historyRef.current,
-          });
+          const { artifacts: extractedArtifacts, toolCalls: updatedCompletedToolCalls } =
+            processPipelineArtifactsAndTools({
+              content: finalContent,
+              prompt,
+              isPresentationTarget,
+              webSearchResults,
+              contextInjection: options?.contextInjection,
+              existingArtifacts: msgArtifacts,
+              toolCalls: activeStreamRef.current.toolCalls,
+              history: historyRef.current,
+            });
           msgArtifacts = extractedArtifacts;
           let completedToolCalls = updatedCompletedToolCalls;
 
@@ -3101,12 +3111,12 @@ ${finalPrompt}`;
             isThinking: false,
             content: isStreamError
               ? activeStreamRef.current.content || resolvedContent || 'Generation failed'
-              : (resolvedContent ||
+              : resolvedContent ||
                 (isAborted
                   ? ''
                   : hasSubstantialOutput
                     ? ''
-                    : 'No response was received from the model. Please verify your connection or try another model.')),
+                    : 'No response was received from the model. Please verify your connection or try another model.'),
             reasoning: isReasoningActive ? extractedFinal.parsedReasoning || undefined : undefined,
             thinkingTimeMs: isReasoningActive ? currentThinkingTimeMs : undefined,
             toolCalls: completedToolCalls?.length
@@ -3140,19 +3150,17 @@ ${finalPrompt}`;
               ? [...finalHistory[lastIdx].artifacts]
               : [];
 
-            const {
-              artifacts: updatedArtifacts,
-              toolCalls: updatedCalls,
-            } = processPipelineArtifactsAndTools({
-              content: existingContent,
-              prompt,
-              isPresentationTarget,
-              webSearchResults,
-              contextInjection: options?.contextInjection,
-              existingArtifacts,
-              toolCalls: finalHistory[lastIdx].toolCalls,
-              history: finalHistory,
-            });
+            const { artifacts: updatedArtifacts, toolCalls: updatedCalls } =
+              processPipelineArtifactsAndTools({
+                content: existingContent,
+                prompt,
+                isPresentationTarget,
+                webSearchResults,
+                contextInjection: options?.contextInjection,
+                existingArtifacts,
+                toolCalls: finalHistory[lastIdx].toolCalls,
+                history: finalHistory,
+              });
 
             const updatedLast = inlineOfflineImagesInMessage({
               ...finalHistory[lastIdx],

@@ -69,9 +69,7 @@ export const SharedChatView: React.FC = () => {
     );
   }
 
-  const dateStr = data.updated_at
-    ? new Date(data.updated_at * 1000).toLocaleString()
-    : 'Recently';
+  const dateStr = data.updated_at ? new Date(data.updated_at * 1000).toLocaleString() : 'Recently';
 
   return (
     <div className="h-screen flex flex-col bg-[#000000] text-foreground w-full max-w-4xl mx-auto border-x border-white/10 font-sans">
@@ -85,9 +83,7 @@ export const SharedChatView: React.FC = () => {
             <h1 className="font-semibold text-sm text-white truncate max-w-md sm:max-w-lg">
               {data.title || 'Shared Conversation'}
             </h1>
-            <p className="text-[11px] font-mono text-zinc-500">
-              Shared on {dateStr}
-            </p>
+            <p className="text-[11px] font-mono text-zinc-500">Shared on {dateStr}</p>
           </div>
         </div>
         <a

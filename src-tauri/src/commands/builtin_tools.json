@@ -26,9 +26,18 @@
         "type": "object",
         "properties": {
           "title": { "type": "string", "description": "Title of the diagram." },
-          "svg": { "type": "string", "description": "The complete, well-formed SVG markup authored by the model following diagram-design standards (4px grid, Instrument Serif title, Geist labels, Geist Mono sublabels, orthogonal r=8 elbow connectors with masked labels, and legend strip)." },
-          "mermaid": { "type": "string", "description": "Optional valid Mermaid flowchart/graph markup authored by the model to compile into an editorial SVG." },
-          "prompt": { "type": "string", "description": "The concept, requirements, or specification being visualized." }
+          "svg": {
+            "type": "string",
+            "description": "The complete, well-formed SVG markup authored by the model following diagram-design standards (4px grid, Instrument Serif title, Geist labels, Geist Mono sublabels, orthogonal r=8 elbow connectors with masked labels, and legend strip)."
+          },
+          "mermaid": {
+            "type": "string",
+            "description": "Optional valid Mermaid flowchart/graph markup authored by the model to compile into an editorial SVG."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The concept, requirements, or specification being visualized."
+          }
         },
         "required": ["title"]
       }
@@ -44,7 +53,10 @@
         "properties": {
           "title": { "type": "string", "description": "Title of the presentation." },
           "topic": { "type": "string", "description": "The subject or theme of the presentation." },
-          "slides_content": { "type": "string", "description": "The slide outlines, narrative data, bullet points, or raw Slidev markdown to compile." }
+          "slides_content": {
+            "type": "string",
+            "description": "The slide outlines, narrative data, bullet points, or raw Slidev markdown to compile."
+          }
         },
         "required": ["title"]
       }

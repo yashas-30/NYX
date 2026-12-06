@@ -21,12 +21,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   nvidia: 'NVIDIA NIM',
 };
 
-export const CLOUD_PROVIDERS: string[] = [
-  'gemini',
-  'openrouter',
-  'nvidia-nim',
-  'nvidia',
-];
+export const CLOUD_PROVIDERS: string[] = ['gemini', 'openrouter', 'nvidia-nim', 'nvidia'];
 
 export const LOCAL_PROVIDERS: string[] = ['nyx-native'];
 
@@ -222,11 +217,19 @@ export const getEffectiveApiKey = (
   try {
     const normProvider = provider === 'nvidia' ? 'nvidia-nim' : provider;
     const appKeys = useAppStore.getState().apiKeys as Record<string, string> | undefined;
-    const appKey = (appKeys?.[provider] || appKeys?.[normProvider] || (normProvider === 'nvidia-nim' ? appKeys?.['nvidia'] : undefined))?.trim();
+    const appKey = (
+      appKeys?.[provider] ||
+      appKeys?.[normProvider] ||
+      (normProvider === 'nvidia-nim' ? appKeys?.['nvidia'] : undefined)
+    )?.trim();
     if (appKey && appKey !== '') return appKey;
 
     const nyxKeys = useNyxStore.getState().apiKeys;
-    const nyxKey = (nyxKeys?.[provider] || nyxKeys?.[normProvider] || (normProvider === 'nvidia-nim' ? nyxKeys?.['nvidia'] : undefined))?.trim();
+    const nyxKey = (
+      nyxKeys?.[provider] ||
+      nyxKeys?.[normProvider] ||
+      (normProvider === 'nvidia-nim' ? nyxKeys?.['nvidia'] : undefined)
+    )?.trim();
     if (nyxKey && nyxKey !== '') return nyxKey;
   } catch {
     // Store might not be initialized in tests

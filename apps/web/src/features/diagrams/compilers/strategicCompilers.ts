@@ -70,10 +70,15 @@ export function compileQuadrantMatrix(prompt: string, ctx: CompilerContext): str
   <text x="${ix + 14}" y="${iy - 2}" fill="${item.focal ? tokens.accent : tokens.ink}" font-family="'Geist', sans-serif" font-size="10" font-weight="${item.focal ? '600' : '500'}">${escXml(item.name)}</text>`;
   });
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Strategic Priority (Focal)', color: tokens.accent, shape: 'circle' },
-    { label: 'Secondary Initiative', color: tokens.muted, shape: 'circle' },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Strategic Priority (Focal)', color: tokens.accent, shape: 'circle' },
+        { label: 'Secondary Initiative', color: tokens.muted, shape: 'circle' },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -95,7 +100,12 @@ export function compileKanbanBoard(prompt: string, ctx: CompilerContext): string
 
   const cols = [
     { title: 'BACKLOG', wip: '∞', cards: ['User Telemetry RFC', 'GraphQL Schema v2'] },
-    { title: 'IN PROGRESS', wip: '3 MAX', cards: ['Token Auth Migration', 'Stream Transformer'], focal: true },
+    {
+      title: 'IN PROGRESS',
+      wip: '3 MAX',
+      cards: ['Token Auth Migration', 'Stream Transformer'],
+      focal: true,
+    },
     { title: 'IN REVIEW', wip: '2 MAX', cards: ['Latency Regression Fix'] },
     { title: 'COMPLETED', wip: '✓', cards: ['SQLite Memory Cache', 'VPC Peering Setup'] },
   ];
@@ -126,10 +136,15 @@ export function compileKanbanBoard(prompt: string, ctx: CompilerContext): string
     });
   });
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Active Sprint Focus', color: tokens.accent },
-    { label: 'Column WIP Bounds', color: tokens.muted },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Active Sprint Focus', color: tokens.accent },
+        { label: 'Column WIP Bounds', color: tokens.muted },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -183,16 +198,21 @@ export function compileFishboneDiagram(prompt: string, ctx: CompilerContext): st
     // Causes (horizontal ribs branching from bone)
     bone.causes.forEach((cause, ci) => {
       const cy = bone.isTop ? endY + 36 + ci * 36 : endY - 36 - ci * 36;
-      const cx = startX + (endX - startX) * (ci + 1) / 3;
+      const cx = startX + ((endX - startX) * (ci + 1)) / 3;
       out += `\n  <line x1="${cx - 60}" y1="${cy}" x2="${cx}" y2="${cy}" stroke="${tokens.muted}" stroke-width="0.8" />
   <text x="${cx - 64}" y="${cy + 3}" fill="${tokens.muted}" font-family="'Geist', sans-serif" font-size="9" text-anchor="end">${escXml(cause)}</text>`;
     });
   });
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Effect Outcome (Head)', color: tokens.accent },
-    { label: 'Contributing Causes', color: tokens.muted },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Effect Outcome (Head)', color: tokens.accent },
+        { label: 'Contributing Causes', color: tokens.muted },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }
@@ -214,7 +234,9 @@ export function compileVennPyramid(
     `${isPyramid ? 'Pyramid hierarchy funnel' : 'Venn set overlap'} diagram for ${title}.`
   );
   out += '\n' + renderSvgDefs(ctx);
-  out += '\n' + renderSvgHeader(ctx, isPyramid ? 'PYRAMID · HIERARCHICAL STACK' : 'VENN DIAGRAM · SET OVERLAP');
+  out +=
+    '\n' +
+    renderSvgHeader(ctx, isPyramid ? 'PYRAMID · HIERARCHICAL STACK' : 'VENN DIAGRAM · SET OVERLAP');
 
   const cx = g4(viewBox.w / 2);
 
@@ -240,10 +262,15 @@ export function compileVennPyramid(
   <text x="${cx}" y="${y + tierH / 2 + 4}" fill="${t.focal ? tokens.accent : tokens.ink}" font-family="'Geist', sans-serif" font-size="12" font-weight="600" text-anchor="middle">${escXml(t.name)}</text>`;
     });
 
-    out += '\n' + renderLegendStrip([
-      { label: 'Strategic Apex', color: tokens.accent },
-      { label: 'Supporting Tiers', color: tokens.muted },
-    ], ctx);
+    out +=
+      '\n' +
+      renderLegendStrip(
+        [
+          { label: 'Strategic Apex', color: tokens.accent },
+          { label: 'Supporting Tiers', color: tokens.muted },
+        ],
+        ctx
+      );
     out += '\n</svg>';
     return out;
   }
@@ -266,10 +293,15 @@ export function compileVennPyramid(
 
   out += `\n  <text x="${cx}" y="${cy}" fill="${tokens.ink}" font-family="'Geist Mono', monospace" font-size="9" font-weight="600" text-anchor="middle">OPTIMAL</text>`;
 
-  out += '\n' + renderLegendStrip([
-    { label: 'Performance Domain', color: tokens.accent, shape: 'circle' },
-    { label: 'Security Domain', color: tokens.link, shape: 'circle' },
-  ], ctx);
+  out +=
+    '\n' +
+    renderLegendStrip(
+      [
+        { label: 'Performance Domain', color: tokens.accent, shape: 'circle' },
+        { label: 'Security Domain', color: tokens.link, shape: 'circle' },
+      ],
+      ctx
+    );
   out += '\n</svg>';
   return out;
 }

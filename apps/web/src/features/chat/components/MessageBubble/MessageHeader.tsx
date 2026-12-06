@@ -19,7 +19,9 @@ export const MessageHeader: React.FC<MessageHeaderProps> = memo(
       typeof rawModel === 'string'
         ? rawModel
         : rawModel && typeof rawModel === 'object'
-          ? ((rawModel as Record<string, string>).id || (rawModel as Record<string, string>).name || '')
+          ? (rawModel as Record<string, string>).id ||
+            (rawModel as Record<string, string>).name ||
+            ''
           : String(rawModel || '');
 
     if (!messageModel || String(messageModel).toLowerCase() === 'default') return null;
@@ -28,7 +30,7 @@ export const MessageHeader: React.FC<MessageHeaderProps> = memo(
     const displayName = found
       ? found.name
       : rawModel && typeof rawModel === 'object'
-        ? ((rawModel as Record<string, string>).name || messageModel)
+        ? (rawModel as Record<string, string>).name || messageModel
         : messageModel;
 
     if (!displayName || String(displayName).toLowerCase() === 'default') return null;

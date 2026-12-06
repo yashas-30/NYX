@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
-import { formatToolAction, ToolCallCard } from '../features/chat/components/message-list/ToolCallCard';
+import {
+  formatToolAction,
+  ToolCallCard,
+} from '../features/chat/components/message-list/ToolCallCard';
 import { ToolCallRenderer } from '../features/chat/components/MessageBubble/ToolCallRenderer';
 import { ThinkingBlock } from '../features/chat/components/ThinkingBlock';
 import { MessageBubble } from '../features/chat/components/MessageBubble';

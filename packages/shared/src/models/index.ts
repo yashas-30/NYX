@@ -17,13 +17,7 @@ export const RAW_AVAILABLE_MODELS: ModelOption[] = [
 ];
 
 // Deduplicate by `${m.provider}:${m.id}` to guarantee models across providers stay segregated
-const ALLOWED_PROVIDERS = new Set([
-  'gemini',
-  'openrouter',
-  'nvidia-nim',
-  'nvidia',
-  'nyx-native',
-]);
+const ALLOWED_PROVIDERS = new Set(['gemini', 'openrouter', 'nvidia-nim', 'nvidia', 'nyx-native']);
 
 export function deduplicateModels(models: ModelOption[]): ModelOption[] {
   const map = new Map<string, ModelOption>();

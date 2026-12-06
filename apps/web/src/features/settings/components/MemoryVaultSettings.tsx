@@ -32,7 +32,9 @@ export function MemoryVaultSettings() {
   const [entities, setEntities] = useState<MemoryEntityItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<'all' | 'user_preference' | 'doc' | 'entities'>('all');
+  const [activeCategory, setActiveCategory] = useState<
+    'all' | 'user_preference' | 'doc' | 'entities'
+  >('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editFactText, setEditFactText] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -95,23 +97,26 @@ export function MemoryVaultSettings() {
     setEditFactText(item.fact);
   }, []);
 
-  const handleSaveEdit = useCallback(async (item: MemoryItem) => {
-    if (!editFactText.trim()) return;
-    try {
-      await invoke('db_delete_memory', { id: item.id });
-      await invoke('db_add_memory', {
-        id: null,
-        fact: editFactText.trim(),
-        category: item.category,
-        embedding: null,
-      });
-      setEditingId(null);
-      await loadMemories();
-      toast.success('Memory updated');
-    } catch (err: any) {
-      toast.error(`Update failed: ${err?.message || err}`);
-    }
-  }, [editFactText, loadMemories]);
+  const handleSaveEdit = useCallback(
+    async (item: MemoryItem) => {
+      if (!editFactText.trim()) return;
+      try {
+        await invoke('db_delete_memory', { id: item.id });
+        await invoke('db_add_memory', {
+          id: null,
+          fact: editFactText.trim(),
+          category: item.category,
+          embedding: null,
+        });
+        setEditingId(null);
+        await loadMemories();
+        toast.success('Memory updated');
+      } catch (err: any) {
+        toast.error(`Update failed: ${err?.message || err}`);
+      }
+    },
+    [editFactText, loadMemories]
+  );
 
   const filteredMemories = useMemo(() => {
     return memories.filter((m) => {
@@ -327,9 +332,7 @@ export function MemoryVaultSettings() {
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs text-foreground leading-relaxed break-words">
-                    {item.fact}
-                  </p>
+                  <p className="text-xs text-foreground leading-relaxed break-words">{item.fact}</p>
                 )}
               </div>
 

@@ -129,7 +129,8 @@ export const useAppStore = create<AppState>()(
       deepResearchEnabled: false,
       codebaseKnowledgeEnabled: true,
       toggleWebSearch: () => set((state) => ({ webSearchEnabled: !state.webSearchEnabled })),
-      toggleDeepResearch: () => set((state) => ({ deepResearchEnabled: !state.deepResearchEnabled })),
+      toggleDeepResearch: () =>
+        set((state) => ({ deepResearchEnabled: !state.deepResearchEnabled })),
       setDeepResearchEnabled: (enabled: boolean) => set({ deepResearchEnabled: enabled }),
       toggleCodebaseKnowledge: () =>
         set((state) => ({

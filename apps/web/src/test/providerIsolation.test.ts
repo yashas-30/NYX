@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { detectProvider, getModelCapabilities, getProviderForModel } from '../infrastructure/utils/provider';
 import {
-  GEMINI_MODELS,
-  NVIDIA_MODELS,
-  OPENROUTER_MODELS,
-} from '@shared/config/models';
+  detectProvider,
+  getModelCapabilities,
+  getProviderForModel,
+} from '../infrastructure/utils/provider';
+import { GEMINI_MODELS, NVIDIA_MODELS, OPENROUTER_MODELS } from '@shared/config/models';
 
 describe('Provider Isolation & Explicit Endpoint Binding', () => {
   describe('Google AI Studio (Gemini Provider)', () => {
@@ -71,7 +71,9 @@ describe('Provider Isolation & Explicit Endpoint Binding', () => {
       expect(detectProvider('nvidia/nemotron-3.5-lightning:free')).toBe('openrouter');
       expect(detectProvider('nvidia/nemotron-3.5-content-safety:free')).toBe('openrouter');
       expect(detectProvider('nvidia/nemotron-3-ultra-550b-a55b:free')).toBe('openrouter');
-      expect(detectProvider('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free')).toBe('openrouter');
+      expect(detectProvider('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free')).toBe(
+        'openrouter'
+      );
     });
 
     it('respects openrouter providerHint over substring heuristics', () => {

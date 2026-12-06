@@ -7,12 +7,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  enrichPipelineSystemInstruction,
-} from '../features/chat/hooks/pipelineDirectives';
-import {
-  executeDeepResearch,
-} from '../features/chat/hooks/useChatPipeline';
+import { enrichPipelineSystemInstruction } from '../features/chat/hooks/pipelineDirectives';
+import { executeDeepResearch } from '../features/chat/hooks/useChatPipeline';
 import { formatToolAction } from '../features/chat/components/message-list/ToolCallCard';
 
 // Mock Tauri invoke
@@ -35,7 +31,8 @@ describe('Deep Research Directives & Pipeline Engine', () => {
         isPresentationReq: false,
         isExplicitMediaSearch: false,
         isDeepResearch: true,
-        webSearchResults: '[Source 1] Quantum Review\nURL: https://example.com/quantum\nContent: Details on qubits.',
+        webSearchResults:
+          '[Source 1] Quantum Review\nURL: https://example.com/quantum\nContent: Details on qubits.',
         now: new Date('2026-09-27T00:00:00Z'),
       });
 
@@ -52,14 +49,20 @@ describe('Deep Research Directives & Pipeline Engine', () => {
       expect(result).toContain('## Verified Sources & References');
 
       // Must enforce inline citations
-      expect(result).toContain('Every factual assertion, statistical figure, benchmark result, or architecture claim MUST include inline bracketed citations e.g. [1], [2]');
+      expect(result).toContain(
+        'Every factual assertion, statistical figure, benchmark result, or architecture claim MUST include inline bracketed citations e.g. [1], [2]'
+      );
 
       // Must strictly mandate anti-codeblock rule to prevent unwanted side panel pop-ups
       expect(result).toContain('ANTI-CODEBLOCK MANDATE');
-      expect(result).toContain('NEVER enclose the entire document or major sections in a ```markdown or generic code fence');
+      expect(result).toContain(
+        'NEVER enclose the entire document or major sections in a ```markdown or generic code fence'
+      );
 
       // Must include end-of-prompt recency enforcement
-      expect(result).toContain('[PRIMARY DELIVERABLE: PUBLICATION-GRADE DEEP RESEARCH DOSSIER (NON-NEGOTIABLE)]');
+      expect(result).toContain(
+        '[PRIMARY DELIVERABLE: PUBLICATION-GRADE DEEP RESEARCH DOSSIER (NON-NEGOTIABLE)]'
+      );
     });
 
     it('uses standard direct response directives when isDeepResearch is false', () => {
@@ -69,10 +72,13 @@ describe('Deep Research Directives & Pipeline Engine', () => {
         isPresentationReq: false,
         isExplicitMediaSearch: false,
         isDeepResearch: false,
-        webSearchResults: '[Source 1] Paris Overview\nURL: https://example.com/paris\nContent: Paris is the capital.',
+        webSearchResults:
+          '[Source 1] Paris Overview\nURL: https://example.com/paris\nContent: Paris is the capital.',
       });
 
-      expect(result).toContain('TEXT-FIRST DIRECT RESPONSE: Focus 100% on directly answering the user question');
+      expect(result).toContain(
+        'TEXT-FIRST DIRECT RESPONSE: Focus 100% on directly answering the user question'
+      );
       expect(result).not.toContain('DEEP RESEARCH DOSSIER SPECIFICATION');
       expect(result).not.toContain('[PRIMARY DELIVERABLE: PUBLICATION-GRADE DEEP RESEARCH DOSSIER');
     });
@@ -96,9 +102,7 @@ describe('Deep Research Directives & Pipeline Engine', () => {
             ]);
           }
           if (content.includes('Investigative Research Lead')) {
-            return JSON.stringify([
-              'surface codes threshold fidelity 99.9% 2026',
-            ]);
+            return JSON.stringify(['surface codes threshold fidelity 99.9% 2026']);
           }
         }
         if (cmd === 'search_web_command') {

@@ -206,7 +206,11 @@ class ResultProcessor {
     if (tokens <= limit) return { content, truncated: false };
 
     // Preserve structured diagram and presentation objects to prevent SVG/Slidev syntax breakage
-    if (typeof content === 'object' && content !== null && (content.svg || content.diagram || content.slides_content)) {
+    if (
+      typeof content === 'object' &&
+      content !== null &&
+      (content.svg || content.diagram || content.slides_content)
+    ) {
       return { content, truncated: false };
     }
 
@@ -501,10 +505,7 @@ export class ToolExecutor {
   // DISPATCHER TO THE 3 SEPARATE TOOL ENGINES
   // ==========================================================================
 
-  private async executeToolInternal(
-    call: ToolCall,
-    config: ToolExecutionConfig
-  ): Promise<any> {
+  private async executeToolInternal(call: ToolCall, config: ToolExecutionConfig): Promise<any> {
     const canonical = this.resolveCanonicalName(call.name);
     const params = call.arguments || {};
 
@@ -528,8 +529,7 @@ export class ToolExecutor {
               { query: params.search_query },
               { signal: config.signal }
             );
-            params.web_research =
-              typeof searchOut === 'string' ? searchOut : searchOut.markdown;
+            params.web_research = typeof searchOut === 'string' ? searchOut : searchOut.markdown;
           } catch {
             // Non-fatal fallback
           }
@@ -544,8 +544,7 @@ export class ToolExecutor {
               { query: params.search_query },
               { signal: config.signal }
             );
-            params.web_research =
-              typeof searchOut === 'string' ? searchOut : searchOut.markdown;
+            params.web_research = typeof searchOut === 'string' ? searchOut : searchOut.markdown;
           } catch {
             // Non-fatal fallback
           }

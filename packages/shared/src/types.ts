@@ -138,14 +138,7 @@ export type ModelStatus = 'ga' | 'preview' | 'deprecated' | 'alias';
 export const ModelOptionSchema = z.object({
   id: z.string(),
   name: z.string(),
-  provider: z.enum([
-    'gemini',
-    'openrouter',
-    'nvidia-nim',
-    'nvidia',
-    'nyx-native',
-    'terminal',
-  ]),
+  provider: z.enum(['gemini', 'openrouter', 'nvidia-nim', 'nvidia', 'nyx-native', 'terminal']),
   description: z.string(),
   isLocal: z.boolean().optional(),
   status: z.enum(['ga', 'preview', 'deprecated', 'alias']).optional().default('ga'),

@@ -108,7 +108,8 @@ export const CloudProviderList: React.FC<CloudProviderListProps> = ({
               apiKeys?.['nvidia']
             : p.id === 'gemini'
               ? apiKeys?.['gemini'] || apiKeys?.['google']
-              : apiKeys?.[p.id])?.trim()
+              : apiKeys?.[p.id]
+          )?.trim()
         );
 
         return (
@@ -141,9 +142,7 @@ export const CloudProviderList: React.FC<CloudProviderListProps> = ({
                 }`}
                 title={hasKey ? 'API Key Configured' : 'No API Key Configured'}
               />
-              <span className="text-[11px] font-mono text-muted-foreground">
-                {count}
-              </span>
+              <span className="text-[11px] font-mono text-muted-foreground">{count}</span>
             </div>
           </div>
         );

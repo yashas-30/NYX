@@ -84,7 +84,11 @@ export function validateDiagramContract(content: string): DiagramValidationResul
   const hrefMatches = str.matchAll(/(?:href|src|xlink:href)=["']([^"']+)["']/gi);
   for (const match of hrefMatches) {
     const val = match[1].trim();
-    if (val.startsWith('#') || val.startsWith('data:image/svg+xml') || val.startsWith('data:font/')) {
+    if (
+      val.startsWith('#') ||
+      val.startsWith('data:image/svg+xml') ||
+      val.startsWith('data:font/')
+    ) {
       continue;
     }
     if (/^https?:\/\//i.test(val)) {
@@ -100,7 +104,9 @@ export function validateDiagramContract(content: string): DiagramValidationResul
       } catch {
         // Invalid URL, will be flagged
       }
-      errors.push(`Security violation: Remote reference '${val}' is not allowed. Only approved Google Fonts are permitted.`);
+      errors.push(
+        `Security violation: Remote reference '${val}' is not allowed. Only approved Google Fonts are permitted.`
+      );
     }
   }
 
@@ -110,7 +116,9 @@ export function validateDiagramContract(content: string): DiagramValidationResul
 
   details.hasViewBox = /viewBox\s*=/i.test(svgAttrs);
   if (!details.hasViewBox) {
-    warnings.push('The <svg> element should specify a viewBox attribute for responsiveness (e.g. viewBox="0 0 1200 675").');
+    warnings.push(
+      'The <svg> element should specify a viewBox attribute for responsiveness (e.g. viewBox="0 0 1200 675").'
+    );
   }
 
   const hasTitleTag = /<title\b[^>]*>[\s\S]*?<\/title>/i.test(str);
@@ -121,7 +129,9 @@ export function validateDiagramContract(content: string): DiagramValidationResul
   details.hasA11y = hasTitleTag || hasAriaLabel || hasRoleImg;
 
   if (!details.hasA11y) {
-    warnings.push('Accessible SVG contract: Diagram should include a <title> element or aria-label/role="img" for screen reader support.');
+    warnings.push(
+      'Accessible SVG contract: Diagram should include a <title> element or aria-label/role="img" for screen reader support.'
+    );
   }
 
   // 6. Motion Contract (if motion data attributes exist)

@@ -63,7 +63,9 @@ describe('Prompt Classifier - Domain-Agnostic Web Search Intent', () => {
 
   it('identifies when requests require real-time grounding', () => {
     expect(requiresRealTimeGrounding('who is the ceo of apple')).toBe(true);
-    expect(requiresRealTimeGrounding('create a presentation on NVIDIA Blackwell architecture')).toBe(true);
+    expect(
+      requiresRealTimeGrounding('create a presentation on NVIDIA Blackwell architecture')
+    ).toBe(true);
     expect(requiresRealTimeGrounding('draw an architecture diagram of kafka streaming')).toBe(true);
     expect(requiresRealTimeGrounding('latest statistics on global renewable energy')).toBe(true);
     expect(requiresRealTimeGrounding('hello')).toBe(false);
@@ -144,11 +146,15 @@ describe('Prompt Classifier - Domain-Agnostic Web Search Intent', () => {
 
   it('cleanly extracts entity subjects domain-agnostically', () => {
     expect(extractEntitySubject('Who is Albert Einstein?')).toBe('Albert Einstein');
-    expect(extractEntitySubject('Who was Marie Curie and what did she discover?')).toBe('Marie Curie');
+    expect(extractEntitySubject('Who was Marie Curie and what did she discover?')).toBe(
+      'Marie Curie'
+    );
     expect(extractEntitySubject('Tell me about Kyoto in detail')).toBe('Kyoto');
     expect(extractEntitySubject('What is the Colosseum?')).toBe('Colosseum');
     expect(extractEntitySubject('Where is Mount Fuji located?')).toBe('Mount Fuji');
-    expect(extractEntitySubject('Can you tell me about the Grand Canyon please?')).toBe('Grand Canyon');
+    expect(extractEntitySubject('Can you tell me about the Grand Canyon please?')).toBe(
+      'Grand Canyon'
+    );
     expect(extractEntitySubject('information about Leonardo da Vinci')).toBe('Leonardo da Vinci');
 
     // Deictic pronouns and image referents return empty string

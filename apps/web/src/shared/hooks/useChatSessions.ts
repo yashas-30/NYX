@@ -157,7 +157,6 @@ export function useChatSessions(sessionType?: 'chat' | 'coder') {
     };
   }, []);
 
-
   // Debounced backup persistence to localStorage (only lightweight metadata without heavy SVG blobs)
   useEffect(() => {
     if (regularSessions.length === 0) return;
@@ -277,7 +276,8 @@ export function useChatSessions(sessionType?: 'chat' | 'coder') {
           const nyxState = useNyxStore.getState();
           const modelId = nyxState.cloudModelId || nyxState.localModelId || 'gemini-2.5-flash';
           const provider = (nyxState.currentModel?.provider as string) || 'gemini';
-          const apiKey = nyxState.apiKeys?.[provider as any] || Object.values(nyxState.apiKeys || {})[0] || '';
+          const apiKey =
+            nyxState.apiKeys?.[provider as any] || Object.values(nyxState.apiKeys || {})[0] || '';
           extractAndPersistMemories(messages, modelId, provider, apiKey).catch(() => {});
         } catch {}
       }

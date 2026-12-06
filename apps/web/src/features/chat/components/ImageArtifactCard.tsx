@@ -31,11 +31,7 @@ function normalizeImageSource(src: string): string {
   let cleaned = src.trim().replace(/^<|>$/g, '');
 
   // Unwrap nested image query params like /_next/image?url=https%3A%2F%2F...
-  if (
-    cleaned.includes('_next/image') ||
-    cleaned.includes('proxy?') ||
-    cleaned.includes('image?')
-  ) {
+  if (cleaned.includes('_next/image') || cleaned.includes('proxy?') || cleaned.includes('image?')) {
     const match = cleaned.match(/[?&](?:url|src|img|u)=([^&]+)/i);
     if (match && match[1]) {
       try {
@@ -50,11 +46,7 @@ function normalizeImageSource(src: string): string {
   if (cleaned.startsWith('//')) {
     cleaned = `https:${cleaned}`;
   }
-  if (
-    cleaned.startsWith('data:') ||
-    cleaned.startsWith('blob:') ||
-    cleaned.startsWith('asset:')
-  ) {
+  if (cleaned.startsWith('data:') || cleaned.startsWith('blob:') || cleaned.startsWith('asset:')) {
     return cleaned;
   }
   if (cleaned.startsWith('/uploads/') || cleaned.startsWith('/api/')) {
@@ -95,7 +87,10 @@ function deriveSearchQuery(url: string, title?: string): string {
     const pathname = parsed.pathname;
     const filename = pathname.split('/').pop() || '';
     const nameWithoutExt = filename.replace(/\.[a-zA-Z0-9]+$/, '');
-    const clean = nameWithoutExt.replace(/[-_+]/g, ' ').replace(/\b[0-9a-f]{8,}\b/gi, '').trim();
+    const clean = nameWithoutExt
+      .replace(/[-_+]/g, ' ')
+      .replace(/\b[0-9a-f]{8,}\b/gi, '')
+      .trim();
     if (clean.length >= 3) {
       return clean;
     }
@@ -186,65 +181,68 @@ export const ImageArtifactCard: React.FC<ImageArtifactCardProps> = ({
 
   const displayTitle = altText || prompt || 'Visual Reference';
 
-  const loadSource = useCallback(async (url: string) => {
-    if (!url) return;
-    abortRef.current = false;
-    hasRecoveredRef.current = false;
-    setResolvedSrc(null);
-    setHasError(false);
+  const loadSource = useCallback(
+    async (url: string) => {
+      if (!url) return;
+      abortRef.current = false;
+      hasRecoveredRef.current = false;
+      setResolvedSrc(null);
+      setHasError(false);
 
-    // 1. If it's already a local data URL, blob, or file asset, use it directly
-    if (
-      url.startsWith('data:') ||
-      url.startsWith('blob:') ||
-      url.startsWith('asset:') ||
-      url.startsWith('tauri:')
-    ) {
-      setResolvedSrc(url);
-      return;
-    }
+      // 1. If it's already a local data URL, blob, or file asset, use it directly
+      if (
+        url.startsWith('data:') ||
+        url.startsWith('blob:') ||
+        url.startsWith('asset:') ||
+        url.startsWith('tauri:')
+      ) {
+        setResolvedSrc(url);
+        return;
+      }
 
-    const normalized = normalizeImageSource(url);
-    let resolved: string | null = null;
+      const normalized = normalizeImageSource(url);
+      let resolved: string | null = null;
 
-    // 2. Try proxying via Rust backend to bypass webview CORS and hotlink blocks
-    resolved = await proxyImageUrl(normalized);
+      // 2. Try proxying via Rust backend to bypass webview CORS and hotlink blocks
+      resolved = await proxyImageUrl(normalized);
 
-    // 3. If direct URL is already a trusted public CDN (e.g. Bing CDN, Wikimedia, GitHub)
-    if (
-      !resolved &&
-      (normalized.includes('bing.net') ||
-        normalized.includes('wikimedia.org') ||
-        normalized.includes('githubusercontent.com'))
-    ) {
-      resolved = normalized;
-    }
+      // 3. If direct URL is already a trusted public CDN (e.g. Bing CDN, Wikimedia, GitHub)
+      if (
+        !resolved &&
+        (normalized.includes('bing.net') ||
+          normalized.includes('wikimedia.org') ||
+          normalized.includes('githubusercontent.com'))
+      ) {
+        resolved = normalized;
+      }
 
-    // 4. Intelligent auto-recovery search fallback if proxying failed
-    if (!resolved) {
-      const recoveryQuery = deriveSearchQuery(normalized, displayTitle);
-      if (recoveryQuery) {
-        hasRecoveredRef.current = true;
-        const recovered = await attemptImageRecovery(recoveryQuery, normalized);
-        if (recovered) {
-          resolved = recovered;
+      // 4. Intelligent auto-recovery search fallback if proxying failed
+      if (!resolved) {
+        const recoveryQuery = deriveSearchQuery(normalized, displayTitle);
+        if (recoveryQuery) {
+          hasRecoveredRef.current = true;
+          const recovered = await attemptImageRecovery(recoveryQuery, normalized);
+          if (recovered) {
+            resolved = recovered;
+          }
         }
       }
-    }
 
-    // 5. Final fallback to normalized direct URL
-    if (!resolved) {
-      resolved = normalized;
-    }
-
-    if (!abortRef.current) {
-      if (resolved) {
-        setResolvedSrc(resolved);
-      } else {
-        setHasError(true);
+      // 5. Final fallback to normalized direct URL
+      if (!resolved) {
+        resolved = normalized;
       }
-    }
-  }, [displayTitle]);
+
+      if (!abortRef.current) {
+        if (resolved) {
+          setResolvedSrc(resolved);
+        } else {
+          setHasError(true);
+        }
+      }
+    },
+    [displayTitle]
+  );
 
   useEffect(() => {
     loadSource(imageUrl);
@@ -386,7 +384,11 @@ export const ImageArtifactCard: React.FC<ImageArtifactCardProps> = ({
       <div
         onClick={handleClick}
         onDoubleClick={handleDoubleClick}
-        title={onOpenLightbox ? 'Click to preview, double-click for fullscreen' : 'Double-click to expand'}
+        title={
+          onOpenLightbox
+            ? 'Click to preview, double-click for fullscreen'
+            : 'Double-click to expand'
+        }
         className={`my-3 w-full max-w-2xl rounded-xl border border-white/10 bg-[#09090b] overflow-hidden flex items-center justify-center cursor-pointer select-none transition-all duration-150 hover:border-white/20 active:scale-[0.995] ${className || ''}`}
       >
         <img

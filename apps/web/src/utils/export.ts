@@ -2,20 +2,16 @@ import { ChatMessage } from '@src/infrastructure/types';
 
 export type ExportFormat = 'markdown' | 'json' | 'pdf' | 'html' | 'txt';
 
-export async function exportChat(
-  messages: ChatMessage[],
-  format: ExportFormat
-): Promise<Blob> {
+export async function exportChat(messages: ChatMessage[], format: ExportFormat): Promise<Blob> {
   switch (format) {
     case 'markdown':
       return exportToMarkdown(messages);
     case 'json':
       return new Blob([JSON.stringify(messages, null, 2)], { type: 'application/json' });
     case 'txt':
-      return new Blob(
-        [messages.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n')],
-        { type: 'text/plain' }
-      );
+      return new Blob([messages.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n')], {
+        type: 'text/plain',
+      });
     case 'html':
       return exportToHTML(messages);
     case 'pdf':
@@ -57,12 +53,16 @@ function exportToHTML(messages: ChatMessage[]): Blob {
 <body>
   <h1>NYX Chat Export</h1>
   <p>Generated: ${new Date().toISOString()}</p>
-  ${messages.map(m => `
+  ${messages
+    .map(
+      (m) => `
     <div class="message ${m.role}">
       <div class="role">${m.role === 'user' ? 'User' : 'Assistant'}</div>
       <div>${m.content.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>')}</div>
     </div>
-  `).join('')}
+  `
+    )
+    .join('')}
 </body>
 </html>
   `;

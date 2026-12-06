@@ -90,8 +90,7 @@ export function splitMarkdownBlocks(markdown: string): {
     return { completedBlocks: [], activeBlock: '' };
   }
 
-  const endsWithClosedFence =
-    !inCodeFence && /(?:```|~~~)[ \t]*\r?\n?$/.test(markdown.trimEnd());
+  const endsWithClosedFence = !inCodeFence && /(?:```|~~~)[ \t]*\r?\n?$/.test(markdown.trimEnd());
   const endsWithBlankLine = !inCodeFence && /\n[ \t]*\r?\n$/.test(markdown);
 
   if (endsWithClosedFence || endsWithBlankLine) {

@@ -16,12 +16,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   openrouter: 'OpenRouter',
 };
 
-export const CLOUD_PROVIDERS: string[] = [
-  'gemini',
-  'nvidia-nim',
-  'nvidia',
-  'openrouter',
-];
+export const CLOUD_PROVIDERS: string[] = ['gemini', 'nvidia-nim', 'nvidia', 'openrouter'];
 
 export const LOCAL_PROVIDERS: string[] = ['nyx-native'];
 
@@ -163,7 +158,9 @@ export const getEffectiveApiKey = (
 
   const globalObj: any =
     typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : {};
-  const metaEnv = globalObj.importMetaEnv || (typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined);
+  const metaEnv =
+    globalObj.importMetaEnv ||
+    (typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined);
   const procEnv = globalObj.process?.env;
 
   if (normProvider === 'gemini') {

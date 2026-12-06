@@ -14,12 +14,17 @@ describe('MediaDistribution - Image Preservation & Formatting', () => {
   });
 
   it('normalizes image URLs stripping brackets and quotes', () => {
-    expect(normalizeImageUrl(' <https://example.com/photo.jpg> ')).toBe('https://example.com/photo.jpg');
-    expect(normalizeImageUrl('"https://example.com/avatar.png"')).toBe('https://example.com/avatar.png');
+    expect(normalizeImageUrl(' <https://example.com/photo.jpg> ')).toBe(
+      'https://example.com/photo.jpg'
+    );
+    expect(normalizeImageUrl('"https://example.com/avatar.png"')).toBe(
+      'https://example.com/avatar.png'
+    );
   });
 
   it('distributes multiple images across paragraphs when there are no headings', () => {
-    const rawContent = 'First paragraph about the historical monument.\n\nSecond paragraph detailing architecture.\n\nThird paragraph discussing cultural significance.';
+    const rawContent =
+      'First paragraph about the historical monument.\n\nSecond paragraph detailing architecture.\n\nThird paragraph discussing cultural significance.';
     const images = [
       { url: 'https://example.com/monument1.jpg', name: 'Monument Front' },
       { url: 'https://example.com/monument2.jpg', name: 'Monument Interior' },
@@ -38,7 +43,8 @@ describe('MediaDistribution - Image Preservation & Formatting', () => {
   });
 
   it('distributes multiple images when there is only a single heading', () => {
-    const rawContent = '# Overview\n\nFirst paragraph here.\n\nSecond paragraph here.\n\nThird paragraph here.';
+    const rawContent =
+      '# Overview\n\nFirst paragraph here.\n\nSecond paragraph here.\n\nThird paragraph here.';
     const images = [
       { url: 'https://example.com/imgA.png', name: 'Item A' },
       { url: 'https://example.com/imgB.png', name: 'Item B' },
@@ -55,7 +61,11 @@ describe('MediaDistribution - Image Preservation & Formatting', () => {
   it('supports data URI and base64 data payloads in images array', () => {
     const rawContent = 'Generated concept illustration:\n\nDetailed breakdown follows.';
     const images = [
-      { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', mimeType: 'image/png', name: 'Generated Art' },
+      {
+        data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        mimeType: 'image/png',
+        name: 'Generated Art',
+      },
       { url: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD', name: 'Direct Data URI' },
     ];
 
@@ -83,7 +93,8 @@ describe('MediaDistribution - Image Preservation & Formatting', () => {
   });
 
   it('deduplicates identical images so the same URL is never rendered twice', () => {
-    const rawContent = '![Preview](https://example.com/photo.jpg)\n\nSome text.\n\n![Preview](https://example.com/photo.jpg)';
+    const rawContent =
+      '![Preview](https://example.com/photo.jpg)\n\nSome text.\n\n![Preview](https://example.com/photo.jpg)';
     const deduped = deduplicateMarkdownMedia(rawContent);
 
     const matches = deduped.match(/https:\/\/example\.com\/photo\.jpg/g);

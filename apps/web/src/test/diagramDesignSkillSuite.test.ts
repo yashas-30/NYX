@@ -18,7 +18,8 @@ import {
 } from '../tools/diagramStudio';
 
 describe('Diagram Design Complete Skill Suite', () => {
-  const sampleDataPrompt = 'Asia: 59.5%, Africa: 17.2%, Europe: 9.6%, Latin America: 8.4%, North America: 4.7%, Oceania: 0.6%';
+  const sampleDataPrompt =
+    'Asia: 59.5%, Africa: 17.2%, Europe: 9.6%, Latin America: 8.4%, North America: 4.7%, Oceania: 0.6%';
 
   describe('1. Accessible SVG Contract & Core Primitives', () => {
     it('generates accessible SVG with title, desc, and markers for architecture', () => {
@@ -337,7 +338,8 @@ describe('Diagram Design Complete Skill Suite', () => {
     });
 
     it('extracts diagram from markdown fences if provided by model', async () => {
-      const md = '```diagram-design\n<svg xmlns="http://www.w3.org/2000/svg"><title>Test</title></svg>\n```';
+      const md =
+        '```diagram-design\n<svg xmlns="http://www.w3.org/2000/svg"><title>Test</title></svg>\n```';
       const extracted = extractDiagramFromMarkdown(md);
       expect(extracted).not.toBeNull();
       expect(extracted?.type).toBe('svg');
@@ -348,7 +350,8 @@ describe('Diagram Design Complete Skill Suite', () => {
       const res = await executeDiagramDesign({
         type: 'architecture',
         title: 'Kubernetes Ingress Cluster',
-        prompt: 'Mobile Client -> Cloudflare CDN -> Nginx Ingress -> Payment Microservice -> Redis Cluster',
+        prompt:
+          'Mobile Client -> Cloudflare CDN -> Nginx Ingress -> Payment Microservice -> Redis Cluster',
         theme: 'dark',
       });
 

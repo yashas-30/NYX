@@ -12,7 +12,9 @@ env.allowLocalModels = false;
 
 export interface WhisperOptions {
   model?: string;
-  onStatusChange?: (status: 'idle' | 'loading-model' | 'recording' | 'transcribing' | 'error') => void;
+  onStatusChange?: (
+    status: 'idle' | 'loading-model' | 'recording' | 'transcribing' | 'error'
+  ) => void;
   onProgress?: (progress: number) => void;
   onResult?: (text: string) => void;
   onError?: (error: string) => void;
@@ -72,36 +74,28 @@ export class WhisperSpeechToText {
         }
 
         try {
-          const transcriber = await pipeline(
-            'automatic-speech-recognition',
-            modelName,
-            {
-              device,
-              dtype: device === 'webgpu' ? 'fp32' : 'q8',
-              progress_callback: (info: any) => {
-                if (info && typeof info.progress === 'number' && onProgress) {
-                  onProgress(Math.round(info.progress));
-                }
-              },
-            }
-          );
+          const transcriber = await pipeline('automatic-speech-recognition', modelName, {
+            device,
+            dtype: device === 'webgpu' ? 'fp32' : 'q8',
+            progress_callback: (info: any) => {
+              if (info && typeof info.progress === 'number' && onProgress) {
+                onProgress(Math.round(info.progress));
+              }
+            },
+          });
           WhisperSpeechToText.transcriberInstance = transcriber;
           return transcriber;
         } catch (err) {
           console.warn(`Failed to initialize Whisper with ${device}, falling back to wasm:`, err);
-          const fallbackTranscriber = await pipeline(
-            'automatic-speech-recognition',
-            modelName,
-            {
-              device: 'wasm',
-              dtype: 'q8',
-              progress_callback: (info: any) => {
-                if (info && typeof info.progress === 'number' && onProgress) {
-                  onProgress(Math.round(info.progress));
-                }
-              },
-            }
-          );
+          const fallbackTranscriber = await pipeline('automatic-speech-recognition', modelName, {
+            device: 'wasm',
+            dtype: 'q8',
+            progress_callback: (info: any) => {
+              if (info && typeof info.progress === 'number' && onProgress) {
+                onProgress(Math.round(info.progress));
+              }
+            },
+          });
           WhisperSpeechToText.transcriberInstance = fallbackTranscriber;
           return fallbackTranscriber;
         }
@@ -141,7 +135,9 @@ export class WhisperSpeechToText {
         mimeType = MediaRecorder.isTypeSupported('audio/ogg') ? 'audio/ogg' : '';
       }
 
-      const recorder = mimeType ? new MediaRecorder(this.mediaStream, { mimeType }) : new MediaRecorder(this.mediaStream);
+      const recorder = mimeType
+        ? new MediaRecorder(this.mediaStream, { mimeType })
+        : new MediaRecorder(this.mediaStream);
       this.mediaRecorder = recorder;
 
       recorder.ondataavailable = (event: BlobEvent) => {

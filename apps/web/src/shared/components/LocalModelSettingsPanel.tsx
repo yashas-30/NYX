@@ -844,8 +844,8 @@ export const LocalModelSettingsPanel: React.FC<LocalModelSettingsPanelProps> = (
                                       title={`MTP Acceleration Active: ${(serverStatus as any)?.draft_model_file || companionStatus?.draftModelFile || 'Multi-Token Prediction'}`}
                                       className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-sm"
                                     >
-                                      <Zap size={10} className="text-emerald-400" />MTP Active
-                                      (5-Token Draft)
+                                      <Zap size={10} className="text-emerald-400" />
+                                      MTP Active (5-Token Draft)
                                     </span>
                                   )}
                                   {Boolean(

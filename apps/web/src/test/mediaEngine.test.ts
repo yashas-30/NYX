@@ -217,14 +217,22 @@ describe('deduplicateMediaImages & deduplicateMediaVideos helpers', () => {
 
 describe('isVideoRelevantToQuery — video topic relevance gating', () => {
   it('accepts videos whose titles match query terms', () => {
-    expect(isVideoRelevantToQuery('quantum mechanics', 'Introduction to Quantum Mechanics 101')).toBe(true);
+    expect(
+      isVideoRelevantToQuery('quantum mechanics', 'Introduction to Quantum Mechanics 101')
+    ).toBe(true);
     expect(isVideoRelevantToQuery('how to play chess', 'Complete Chess Beginner Guide')).toBe(true);
-    expect(isVideoRelevantToQuery('hubble space telescope', 'Hubble Deep Field Discovery')).toBe(true);
+    expect(isVideoRelevantToQuery('hubble space telescope', 'Hubble Deep Field Discovery')).toBe(
+      true
+    );
   });
 
   it('rejects completely irrelevant videos that do not share query terms', () => {
-    expect(isVideoRelevantToQuery('quantum mechanics', 'Best Chocolate Cake Recipe Ever')).toBe(false);
-    expect(isVideoRelevantToQuery('kubernetes pod networking', 'Funny Cats Compilation 2026')).toBe(false);
+    expect(isVideoRelevantToQuery('quantum mechanics', 'Best Chocolate Cake Recipe Ever')).toBe(
+      false
+    );
+    expect(isVideoRelevantToQuery('kubernetes pod networking', 'Funny Cats Compilation 2026')).toBe(
+      false
+    );
   });
 });
 

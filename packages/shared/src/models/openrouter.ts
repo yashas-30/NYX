@@ -630,8 +630,7 @@ export const OPENROUTER_MODELS: ModelOption[] = [
     name: 'GLM 5.2 (Free)',
     provider: 'openrouter',
     status: 'ga',
-    description:
-      'Z-AI GLM 5.2 open general language and reasoning model on OpenRouter free tier.',
+    description: 'Z-AI GLM 5.2 open general language and reasoning model on OpenRouter free tier.',
     specs: {
       contextWindow: '32,768 (32K)',
       maxOutput: '29,491 (29K)',

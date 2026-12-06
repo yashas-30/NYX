@@ -151,10 +151,19 @@ export function inferNodeRole(node: { id: string; label: string; shape: string }
 } {
   const combined = `${node.id} ${node.label}`.toLowerCase();
 
-  if (node.shape === 'database' || /\b(?:db|database|sql|postgres|mysql|redis|cache|mongo|dynamo|s3|storage|store)\b/i.test(combined)) {
+  if (
+    node.shape === 'database' ||
+    /\b(?:db|database|sql|postgres|mysql|redis|cache|mongo|dynamo|s3|storage|store)\b/i.test(
+      combined
+    )
+  ) {
     return {
       tag: 'STORE',
-      sublabel: combined.includes('redis') ? 'in-memory :6379' : combined.includes('sql') || combined.includes('postgres') ? 'relational :5432' : 'persistence :state',
+      sublabel: combined.includes('redis')
+        ? 'in-memory :6379'
+        : combined.includes('sql') || combined.includes('postgres')
+          ? 'relational :5432'
+          : 'persistence :state',
       isFocal: false,
       isStore: true,
       isClient: false,
@@ -349,9 +358,7 @@ export function compileMermaidToEditorialSvg(
       for (let i = 0; i < segments.length; i++) {
         const currentParsed = parseMermaidNodeToken(segments[i].rawNode);
         const nextParsed =
-          i === segments.length - 1
-            ? parsedLast
-            : parseMermaidNodeToken(segments[i + 1].rawNode);
+          i === segments.length - 1 ? parsedLast : parseMermaidNodeToken(segments[i + 1].rawNode);
 
         if (currentParsed && nextParsed) {
           if (!nodesMap.has(currentParsed.id)) {
@@ -458,7 +465,7 @@ export function compileMermaidToEditorialSvg(
 
   // Layout calculations on a strict 4px grid
   const NODE_W = 184; // divisible by 4
-  const NODE_H = 64;  // divisible by 4
+  const NODE_H = 64; // divisible by 4
   const GAP_X = isTD ? 56 : 88;
   const GAP_Y = isTD ? 80 : 48;
   const START_X = 48;
@@ -606,7 +613,13 @@ export function compileMermaidToEditorialSvg(
     if (isFocal && focalCount >= 2) isFocal = false;
     if (isFocal) focalCount++;
 
-    const nodeFill = isFocal ? accentTint : role.isStore ? (theme === 'dark' ? 'rgba(245,245,245,0.05)' : 'rgba(45,49,66,0.05)') : surface;
+    const nodeFill = isFocal
+      ? accentTint
+      : role.isStore
+        ? theme === 'dark'
+          ? 'rgba(245,245,245,0.05)'
+          : 'rgba(45,49,66,0.05)'
+        : surface;
     const nodeStroke = isFocal ? accent : role.isStore ? subtle : border;
     const rx = node.shape === 'rounded' ? '10' : node.shape === 'database' ? '4' : '6';
 
@@ -722,7 +735,9 @@ export function exportSvgToPng(
         // Detect background fill (e.g. light paper #f5f5f5, terminal #0a0a0a, or True Black #000000)
         let bgColor = '#000000';
         const bgStyleMatch = clean.match(/style=["'][^"']*background(?:-color)?:\s*([^;"']+)/i);
-        const bgRectMatch = clean.match(/<rect\b[^>]*width=["']100%["'][^>]*height=["']100%["'][^>]*fill=["']([^"']+)["']/i);
+        const bgRectMatch = clean.match(
+          /<rect\b[^>]*width=["']100%["'][^>]*height=["']100%["'][^>]*fill=["']([^"']+)["']/i
+        );
         if (bgStyleMatch && !bgStyleMatch[1].startsWith('url')) {
           bgColor = bgStyleMatch[1].trim();
         } else if (bgRectMatch && !bgRectMatch[1].startsWith('url') && bgRectMatch[1] !== 'none') {
@@ -849,13 +864,13 @@ export const DIAGRAM_DESIGN_TOOL_DEF = {
       },
       search_query: {
         type: 'string' as const,
-        description: 'Optional: web search query to retrieve real-time domain facts before generating.',
+        description:
+          'Optional: web search query to retrieve real-time domain facts before generating.',
       },
     },
     required: ['title'],
   },
 };
-
 
 // ============================================================================
 // MODULAR COMPILERS DELEGATION
@@ -883,7 +898,8 @@ export async function executeDiagramDesign(
   );
 
   if (!hasInput) {
-    const errorMsg = 'Missing or incomplete diagram markup: please provide visual specification, prompt, or SVG/Mermaid content.';
+    const errorMsg =
+      'Missing or incomplete diagram markup: please provide visual specification, prompt, or SVG/Mermaid content.';
     return {
       status: 'error',
       error: errorMsg,
@@ -909,11 +925,25 @@ export async function executeDiagramDesign(
     : typeof params.sources === 'string'
       ? [params.sources]
       : [];
-  const theme: 'light' | 'dark' | 'terminal' = params.theme === 'light' ? 'light' : params.theme === 'terminal' ? 'terminal' : 'dark';
+  const theme: 'light' | 'dark' | 'terminal' =
+    params.theme === 'light' ? 'light' : params.theme === 'terminal' ? 'terminal' : 'dark';
   const reqType = ((params.type as string) || 'architecture').toLowerCase().trim();
   const fullText = `${title} ${promptText} ${webResearch}`.toLowerCase();
-  const isExplicitChart = ['bar', 'treemap', 'pie', 'donut', 'line', 'radar', 'gantt', 'sankey', 'scatter'].includes(reqType);
-  const isQuantitativeIntent = /\b(sales|revenue|units|deliveries|volume|profit|earnings|market share|ranking|top \d+|comparison|benchmark|lifetime sales)\b/i.test(fullText);
+  const isExplicitChart = [
+    'bar',
+    'treemap',
+    'pie',
+    'donut',
+    'line',
+    'radar',
+    'gantt',
+    'sankey',
+    'scatter',
+  ].includes(reqType);
+  const isQuantitativeIntent =
+    /\b(sales|revenue|units|deliveries|volume|profit|earnings|market share|ranking|top \d+|comparison|benchmark|lifetime sales)\b/i.test(
+      fullText
+    );
 
   // If model passed actual SVG markup, use it directly
   let rawSvg = (
@@ -972,7 +1002,8 @@ export async function executeDiagramDesign(
   const cleanSvg = cleanAndExtractSvg(rawSvg) || rawSvg;
 
   if (!cleanSvg || !/<svg\b/i.test(cleanSvg)) {
-    const errorMsg = 'Diagram generation failed: could not produce valid SVG for the given type and prompt.';
+    const errorMsg =
+      'Diagram generation failed: could not produce valid SVG for the given type and prompt.';
     return {
       status: 'error',
       error: errorMsg,

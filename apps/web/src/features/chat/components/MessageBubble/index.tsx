@@ -154,8 +154,14 @@ export const MessageBubble = memo<MessageBubbleProps>(
     const reasoningEnabled =
       storeReasoningEnabled === false
         ? hasReasoningTokens
-        : Boolean(storeReasoningEnabled && (isReasoningModel(msg.model || activeModel) || hasReasoningTokens));
-    const [sideRailRef] = useAutoAnimate<HTMLElement>({ duration: 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+        : Boolean(
+            storeReasoningEnabled &&
+            (isReasoningModel(msg.model || activeModel) || hasReasoningTokens)
+          );
+    const [sideRailRef] = useAutoAnimate<HTMLElement>({
+      duration: 240,
+      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+    });
 
     const userPromptText = useMemo(() => {
       if (!previousMsg) return '';
@@ -170,7 +176,8 @@ export const MessageBubble = memo<MessageBubbleProps>(
 
     const isStopped = useMemo(() => {
       if (msg.status === 'stopped') return true;
-      if (!isUser && (msg.metadata?.stoppedBy === 'user' || msg.metadata?.stoppedBy === 'model')) return true;
+      if (!isUser && (msg.metadata?.stoppedBy === 'user' || msg.metadata?.stoppedBy === 'model'))
+        return true;
       return false;
     }, [msg.status, msg.metadata, isUser]);
 
@@ -273,7 +280,7 @@ export const MessageBubble = memo<MessageBubbleProps>(
     );
     const hasResponseContent = Boolean(parsedContent && parsedContent.trim().length > 0);
     const hasResponseStarted = Boolean(
-      hasResponseContent || (Boolean(msg.artifacts && msg.artifacts.length > 0))
+      hasResponseContent || Boolean(msg.artifacts && msg.artifacts.length > 0)
     );
 
     const hasClosedThinkTag =
@@ -288,9 +295,7 @@ export const MessageBubble = memo<MessageBubbleProps>(
       (msg as any).isThinking === false || hasClosedThinkTag || hasResponseContent;
 
     const latestTool =
-      msg.toolCalls && msg.toolCalls.length > 0
-        ? msg.toolCalls[msg.toolCalls.length - 1]
-        : null;
+      msg.toolCalls && msg.toolCalls.length > 0 ? msg.toolCalls[msg.toolCalls.length - 1] : null;
     const hasRunningTool = msg.toolCalls?.some((tc) => tc.status === 'running') ?? false;
     const isRetrying = latestTool?.status === 'retrying';
 
@@ -302,7 +307,7 @@ export const MessageBubble = memo<MessageBubbleProps>(
           reasoningEnabled &&
           !isExplicitThinkingEnded &&
           !hasRunningTool &&
-          (isRetrying || (msg.status === 'loading' || msg.status === undefined))));
+          (isRetrying || msg.status === 'loading' || msg.status === undefined)));
 
     const isThinkingComplete =
       (!isStreaming && msg.status !== 'loading') ||
@@ -411,17 +416,17 @@ export const MessageBubble = memo<MessageBubbleProps>(
                     ? isAnalyzingImage
                       ? 'Analyzing image...'
                       : isThinkingActive
-                      ? 'Thinking...'
-                      : 'Generating...'
+                        ? 'Thinking...'
+                        : 'Generating...'
                     : duckyVariant === 'quota-exceeded'
-                    ? 'Daily Quota Exceeded'
-                    : duckyVariant === 'rate-limit'
-                    ? 'Rate Limit Exceeded'
-                    : duckyVariant === 'stopped'
-                    ? 'Generation Stopped'
-                    : isError
-                    ? 'Execution Engine Alert'
-                    : 'NYX Assistant (Hover to track, click to boop)'
+                      ? 'Daily Quota Exceeded'
+                      : duckyVariant === 'rate-limit'
+                        ? 'Rate Limit Exceeded'
+                        : duckyVariant === 'stopped'
+                          ? 'Generation Stopped'
+                          : isError
+                            ? 'Execution Engine Alert'
+                            : 'NYX Assistant (Hover to track, click to boop)'
                 }
               >
                 {isStreaming && isLast && !isStopped && !isError ? (
@@ -457,13 +462,12 @@ export const MessageBubble = memo<MessageBubbleProps>(
             )}
 
             {isSetupMessage && (
-              <span className="text-xs font-mono text-zinc-500 italic">
-                Initializing session…
-              </span>
+              <span className="text-xs font-mono text-zinc-500 italic">Initializing session…</span>
             )}
 
             {/* Meta Rail: Thinking Card is FIRST (once response generation has started), followed by all Tool Cards */}
-            {((hasResponseStarted && showThinking) || Boolean(msg.toolCalls && msg.toolCalls.length > 0)) && (
+            {((hasResponseStarted && showThinking) ||
+              Boolean(msg.toolCalls && msg.toolCalls.length > 0)) && (
               <aside
                 ref={sideRailRef}
                 data-testid="message-side-rail"
@@ -550,10 +554,10 @@ export const MessageBubble = memo<MessageBubbleProps>(
                 </p>
               )}
 
-              {(Boolean(parsedContent) || (Boolean(msg.artifacts && msg.artifacts.length > 0))) &&
+              {(Boolean(parsedContent) || Boolean(msg.artifacts && msg.artifacts.length > 0)) &&
                 !isError &&
                 !isSetupMessage && (
-                   <div className="w-full min-w-0">
+                  <div className="w-full min-w-0">
                     <MarkdownContent
                       content={parsedContent}
                       blocks={(msg as any).blocks}
@@ -572,8 +576,6 @@ export const MessageBubble = memo<MessageBubbleProps>(
                       userPrompt={userPromptText}
                       hasSupersededArtifact={hasSupersededArtifact}
                     />
-
-
 
                     {msg.pendingApproval && (
                       <ToolApprovalGate
@@ -645,16 +647,24 @@ export const MessageBubble = memo<MessageBubbleProps>(
     ) {
       return false;
     }
-    const prevAttsLen = Array.isArray(prevProps.msg.attachments) ? prevProps.msg.attachments.length : 0;
-    const nextAttsLen = Array.isArray(nextProps.msg.attachments) ? nextProps.msg.attachments.length : 0;
+    const prevAttsLen = Array.isArray(prevProps.msg.attachments)
+      ? prevProps.msg.attachments.length
+      : 0;
+    const nextAttsLen = Array.isArray(nextProps.msg.attachments)
+      ? nextProps.msg.attachments.length
+      : 0;
     if (prevAttsLen !== nextAttsLen) return false;
 
     const prevImgsLen = Array.isArray(prevProps.msg.images) ? prevProps.msg.images.length : 0;
     const nextImgsLen = Array.isArray(nextProps.msg.images) ? nextProps.msg.images.length : 0;
     if (prevImgsLen !== nextImgsLen) return false;
 
-    const prevVidsLen = Array.isArray((prevProps.msg as any).videos) ? (prevProps.msg as any).videos.length : 0;
-    const nextVidsLen = Array.isArray((nextProps.msg as any).videos) ? (nextProps.msg as any).videos.length : 0;
+    const prevVidsLen = Array.isArray((prevProps.msg as any).videos)
+      ? (prevProps.msg as any).videos.length
+      : 0;
+    const nextVidsLen = Array.isArray((nextProps.msg as any).videos)
+      ? (nextProps.msg as any).videos.length
+      : 0;
     if (prevVidsLen !== nextVidsLen) return false;
 
     const prevCitsLen = Array.isArray(prevProps.msg.citations) ? prevProps.msg.citations.length : 0;
@@ -682,7 +692,6 @@ MessageBubble.displayName = 'MessageBubble';
 // ---------------------------------------------------------------------------
 // Internal sub-components (keep colocated — no circular dep risk)
 // ---------------------------------------------------------------------------
-
 
 const ToolApprovalGate: React.FC<{
   msg: ChatMessage;

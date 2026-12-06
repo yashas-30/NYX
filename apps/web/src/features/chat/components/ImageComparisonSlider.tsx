@@ -99,11 +99,7 @@ export const ImageComparisonSlider: React.FC<ImageComparisonSliderProps> = ({
               clipPath: `polygon(0 0, ${sliderPosition}% 0, ${sliderPosition}% 100%, 0 100%)`,
             }}
           >
-            <img
-              src={beforeUrl}
-              alt={beforePrompt}
-              className="w-full h-full object-contain"
-            />
+            <img src={beforeUrl} alt={beforePrompt} className="w-full h-full object-contain" />
           </div>
 
           {/* Divider Handle Bar */}

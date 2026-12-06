@@ -315,10 +315,7 @@ export const GEMINI_MODELS: ModelOption[] = [
       'Native Tool Calling and Multi-step Planning',
       'Comprehensive Multimodal Understanding',
     ],
-    pros: [
-      'State-of-the-art reasoning quality',
-      'Full 1M token context window',
-    ],
+    pros: ['State-of-the-art reasoning quality', 'Full 1M token context window'],
     cons: ['Preview stage model subject to quota limits'],
     limits: {
       rpm: 5,

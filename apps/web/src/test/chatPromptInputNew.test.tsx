@@ -93,7 +93,9 @@ describe('New ChatPromptInput Capsule Component', () => {
 
     // Clicking Diagram Studio activates it and updates placeholder
     fireEvent.click(diagramBtn);
-    expect(screen.getByPlaceholderText('Describe the diagram or flowchart to design...')).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText('Describe the diagram or flowchart to design...')
+    ).toBeInTheDocument();
   });
 
   it('renders pending image previews with click-to-view and remove buttons', () => {
@@ -141,11 +143,7 @@ describe('New ChatPromptInput Capsule Component', () => {
     ];
 
     render(
-      <ChatPromptInput
-        {...defaultProps}
-        pendingFiles={pendingFiles}
-        onRemoveFile={onRemoveFile}
-      />
+      <ChatPromptInput {...defaultProps} pendingFiles={pendingFiles} onRemoveFile={onRemoveFile} />
     );
 
     expect(screen.getByText('main.rs')).toBeInTheDocument();
@@ -187,7 +185,9 @@ describe('New ChatPromptInput Capsule Component', () => {
       capabilities: { vision: false, reasoning: false, audio: false },
     } as any;
 
-    rerender(<ChatPromptInput {...defaultProps} currentModel={textOnlyModel} currentModelId="llama-3-8b" />);
+    rerender(
+      <ChatPromptInput {...defaultProps} currentModel={textOnlyModel} currentModelId="llama-3-8b" />
+    );
     fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     expect(fileInput.accept).not.toContain('image/*');
     expect(fileInput.accept).toContain('.pdf');
@@ -304,13 +304,7 @@ describe('New ChatPromptInput Capsule Component', () => {
 
   it('ignores Enter key submission during IME composition', () => {
     const onSubmit = vi.fn();
-    render(
-      <ChatPromptInput
-        {...defaultProps}
-        prompt="日本語入力"
-        onSubmit={onSubmit}
-      />
-    );
+    render(<ChatPromptInput {...defaultProps} prompt="日本語入力" onSubmit={onSubmit} />);
 
     const textarea = screen.getByPlaceholderText('Type your message here...');
     // Simulate IME composition Enter (keyCode 229 or isComposing: true)
@@ -336,11 +330,7 @@ describe('New ChatPromptInput Capsule Component', () => {
   it('renders dedicated Clear button when prompt has text and clears on click', () => {
     const onPromptChange = vi.fn();
     render(
-      <ChatPromptInput
-        {...defaultProps}
-        prompt="Text to clear"
-        onPromptChange={onPromptChange}
-      />
+      <ChatPromptInput {...defaultProps} prompt="Text to clear" onPromptChange={onPromptChange} />
     );
 
     const clearBtn = screen.getByLabelText('Clear input');
@@ -350,4 +340,3 @@ describe('New ChatPromptInput Capsule Component', () => {
     expect(onPromptChange).toHaveBeenCalledWith('');
   });
 });
-

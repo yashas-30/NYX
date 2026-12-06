@@ -18,11 +18,12 @@ import { CopyIcon as Copy } from '@animateicons/react/lucide';
 import { ThinkingOrb } from 'thinking-orbs';
 import { toast } from '@src/shared/components/ui/sonner';
 import { SvgDiagramCard } from '@src/features/diagrams';
+import { SlidevPresentationModal, parseSlidevMarkdown } from '@src/tools';
 import {
-  SlidevPresentationModal,
-  parseSlidevMarkdown,
-} from '@src/tools';
-import { executePythonCode, resetPythonKernel, PyExecutionResult } from '@src/workers/usePyodideRunner';
+  executePythonCode,
+  resetPythonKernel,
+  PyExecutionResult,
+} from '@src/workers/usePyodideRunner';
 
 export interface CodeBlockProps {
   code: string;
@@ -240,11 +241,7 @@ export function CodeBlock({
             title="Copy Code"
             className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
-            {copied ? (
-              <Check className="w-4 h-4 text-emerald-500" />
-            ) : (
-              <Copy className="w-4 h-4" />
-            )}
+            {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
           </button>
 
           {/* Download */}
@@ -376,7 +373,10 @@ export function CodeBlock({
                     <tr className="border-b border-white/10 bg-white/[0.02]">
                       <th className="py-1 px-2 text-zinc-500 font-semibold w-10">#</th>
                       {pyResult.dataframe.columns.map((col, idx) => (
-                        <th key={idx} className="py-1 px-2 text-zinc-300 font-medium whitespace-nowrap">
+                        <th
+                          key={idx}
+                          className="py-1 px-2 text-zinc-300 font-medium whitespace-nowrap"
+                        >
                           {col}
                         </th>
                       ))}
@@ -384,7 +384,10 @@ export function CodeBlock({
                   </thead>
                   <tbody>
                     {pyResult.dataframe.rows.map((row, rIdx) => (
-                      <tr key={rIdx} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors">
+                      <tr
+                        key={rIdx}
+                        className="border-b border-white/5 hover:bg-white/[0.02] transition-colors"
+                      >
                         <td className="py-1 px-2 text-zinc-600">{rIdx + 1}</td>
                         {row.map((cell, cIdx) => (
                           <td key={cIdx} className="py-1 px-2 text-zinc-300 whitespace-nowrap">
@@ -401,7 +404,9 @@ export function CodeBlock({
 
           {pyResult.figureBase64 && (
             <div className="mt-2 rounded-lg overflow-hidden border border-white/10 bg-black p-2 flex flex-col items-center">
-              <span className="text-[10px] text-zinc-500 pb-1 self-start font-mono">Rendered Matplotlib Plot:</span>
+              <span className="text-[10px] text-zinc-500 pb-1 self-start font-mono">
+                Rendered Matplotlib Plot:
+              </span>
               <img
                 src={`data:image/png;base64,${pyResult.figureBase64}`}
                 alt="Matplotlib Plot"
@@ -412,7 +417,9 @@ export function CodeBlock({
 
           {pyResult.outputFiles && pyResult.outputFiles.length > 0 && (
             <div className="mt-2 flex flex-col gap-1 border-t border-white/5 pt-2">
-              <span className="text-[10px] text-zinc-500 font-mono">Generated Workspace Files:</span>
+              <span className="text-[10px] text-zinc-500 font-mono">
+                Generated Workspace Files:
+              </span>
               <div className="flex flex-wrap gap-2">
                 {pyResult.outputFiles.map((f, i) => (
                   <a
@@ -423,18 +430,25 @@ export function CodeBlock({
                   >
                     <Download className="w-3 h-3 text-emerald-400" />
                     <span>{f.name}</span>
-                    <span className="text-[10px] text-zinc-500 font-mono">({Math.round(f.size / 1024)} KB)</span>
+                    <span className="text-[10px] text-zinc-500 font-mono">
+                      ({Math.round(f.size / 1024)} KB)
+                    </span>
                   </a>
                 ))}
               </div>
             </div>
           )}
 
-          {!pyResult.stdout && !pyResult.stderr && !pyResult.error && !pyResult.figureBase64 && !pyResult.dataframe && (!pyResult.outputFiles || pyResult.outputFiles.length === 0) && (
-            <div className="text-zinc-500 italic text-[11px]">
-              Process executed successfully with no output returned.
-            </div>
-          )}
+          {!pyResult.stdout &&
+            !pyResult.stderr &&
+            !pyResult.error &&
+            !pyResult.figureBase64 &&
+            !pyResult.dataframe &&
+            (!pyResult.outputFiles || pyResult.outputFiles.length === 0) && (
+              <div className="text-zinc-500 italic text-[11px]">
+                Process executed successfully with no output returned.
+              </div>
+            )}
         </div>
       )}
 
@@ -476,9 +490,7 @@ export function CodeBlock({
         <div
           onClick={isStreaming ? undefined : handleOpenVisualWindow}
           className={`relative border-t border-border bg-card p-3.5 flex items-center justify-between transition-colors ${
-            isStreaming
-              ? 'cursor-default'
-              : 'cursor-pointer group/preview hover:bg-muted/50'
+            isStreaming ? 'cursor-default' : 'cursor-pointer group/preview hover:bg-muted/50'
           }`}
           title={isStreaming ? 'Compiling presentation deck…' : 'Click to launch presentation deck'}
         >
@@ -492,7 +504,10 @@ export function CodeBlock({
             </div>
             <div className="flex flex-col">
               <span className="text-xs font-medium text-foreground transition-colors">
-                {filename || (isStreaming ? 'Compiling Slidev Presentation Deck…' : 'Interactive Slidev Presentation Deck')}
+                {filename ||
+                  (isStreaming
+                    ? 'Compiling Slidev Presentation Deck…'
+                    : 'Interactive Slidev Presentation Deck')}
               </span>
               <span className="text-[10px] text-muted-foreground font-mono">
                 {isStreaming

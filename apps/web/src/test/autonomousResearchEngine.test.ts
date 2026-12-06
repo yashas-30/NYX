@@ -65,7 +65,10 @@ describe('Exhaustive Autonomous Research Engine', () => {
           const content = args?.req?.messages?.[0]?.content || '';
           if (content.includes('Principal Deep Research Director')) {
             return JSON.stringify([
-              { theme: 'Core Architecture', query: 'quantum state preparation decoherence formulas' },
+              {
+                theme: 'Core Architecture',
+                query: 'quantum state preparation decoherence formulas',
+              },
               { theme: 'Benchmarks & Throughput', query: 'qubit gate fidelity benchmarks 2026' },
               { theme: 'Failure Modes', query: 'quantum crosstalk error mitigation barriers' },
               { theme: 'Production Systems', query: 'commercial qpu deployments ibm google quera' },
@@ -76,9 +79,7 @@ describe('Exhaustive Autonomous Research Engine', () => {
               discrepancies: [
                 'Source 1 claims 99.9% 2-qubit fidelity under surface code, while Source 2 notes fidelity drops below 98.5% with >50 qubits.',
               ],
-              followupQueries: [
-                'crosstalk fidelity degradation 100 qubits 2026',
-              ],
+              followupQueries: ['crosstalk fidelity degradation 100 qubits 2026'],
             });
           }
         }
@@ -119,7 +120,9 @@ describe('Exhaustive Autonomous Research Engine', () => {
       // Verification of context and citations
       expect(result.citations.length).toBeGreaterThan(0);
       expect(result.context).toContain('[EXHAUSTIVE AUTONOMOUS DEEP RESEARCH CORPUS]');
-      expect(result.context).toContain('[Cross-Source Discrepancies & Conflicting Evidence Detected]');
+      expect(result.context).toContain(
+        '[Cross-Source Discrepancies & Conflicting Evidence Detected]'
+      );
       expect(result.context).toContain('Verified Sources Index:');
 
       // Verification of telemetry stats

@@ -48,7 +48,9 @@ export function SearchBar({
   return (
     <div className="flex flex-col gap-0 select-none">
       {/* Search input row (matches 44px / h-11 header bar height) */}
-      <div className={`relative h-11 flex items-center transition-all duration-200 ${!sidebarOpen ? 'pl-12' : 'pl-3'} pr-3 bg-background`}>
+      <div
+        className={`relative h-11 flex items-center transition-all duration-200 ${!sidebarOpen ? 'pl-12' : 'pl-3'} pr-3 bg-background`}
+      >
         <MagnifyingGlass
           size={14}
           className="text-muted-foreground shrink-0 mr-2 pointer-events-none"
@@ -111,9 +113,7 @@ export function SearchBar({
             <Desktop size={13} />
             <span>Local</span>
             {onDeviceCount > 0 && (
-              <span className="text-[11px] font-mono text-muted-foreground">
-                {onDeviceCount}
-              </span>
+              <span className="text-[11px] font-mono text-muted-foreground">{onDeviceCount}</span>
             )}
           </button>
 
